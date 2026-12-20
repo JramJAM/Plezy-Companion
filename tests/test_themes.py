@@ -278,6 +278,63 @@ class ThemeTests(unittest.TestCase):
             editor.root.update()
             self.assertIs(editor.root.focus_get(), editor.theme_button)
 
+    def test_theme_grid_reflows_and_applies_from_the_preview(self):
+        with self.running_editor() as editor, patch("theme_picker.work_area", return_value=(0, 0, 1280, 680)):
+            root = editor.root
+            editor.open_themes()
+            picker = editor.theme_picker
+            root.update()
+            self.assertLessEqual(picker.window.winfo_height(), 608)
+            cards = list(picker.cards.values())
+            line = editor.appearance.typeface().metrics("linespace")
+            for columns in (3, 2, 1, 3):
+                width = 60 + 18 * line * columns
+                picker.window.geometry(f"{width}x560")
+                root.update()
+                self.assertEqual(picker.columns, columns)
+                top = cards[1].master.winfo_y()
+                self.assertEqual(sum(card.master.winfo_y() == top for card in cards), columns)
+                self.assertLess(cards[0].master.winfo_y(), top)
+                self.assertTrue(picker.done.winfo_ismapped())
+                for card in cards:
+                    row = card.master
+                    self.assertLessEqual(row.winfo_x() + row.winfo_width(), picker.canvas.winfo_width())
+                    self.assertLessEqual(row.bbox("all")[3], row.winfo_height() + 1)
+
+            cards[0].focus_force()
+            root.update()
+            picker.canvas.yview_moveto(1)
+            root.update()
+            self.assertGreater(picker.canvas.yview()[0], .5)
+            picker.canvas.yview_moveto(0)
+            root.update()
+            preview = cards[2].master
+            preview.event_generate("<ButtonRelease-1>", x=45, y=40)
+            root.update()
+            keys = list(picker.cards)
+            self.assertEqual(editor.appearance.theme_id, keys[2])
+            cards[2].focus_force()
+            root.update()
+            cards[2].event_generate("<Down>")
+            root.update()
+            self.assertEqual(editor.appearance.theme_id, keys[5])
+            cards[5].event_generate("<Up>")
+            root.update()
+            self.assertEqual(editor.appearance.theme_id, keys[2])
+
+            self.windows.return_value = replace(self.system, scale=225, high_contrast=True)
+            editor.apply_appearance()
+            root.update()
+            self.assertFalse(preview.find_withtag("preview"))
+            self.assertFalse(preview.find_withtag("swatch"))
+            self.assertTrue(picker.done.winfo_ismapped())
+            self.windows.return_value = replace(self.system, scale=225)
+            editor.apply_appearance()
+            root.update()
+            self.assertTrue(preview.find_withtag("preview"))
+            self.assertLess(picker.columns, 3)
+            self.assertTrue(preview.find_withtag("selected"))
+
     def test_palette_tracks_scale_and_contrast(self):
         with self.running_editor() as editor:
             button = editor.theme_button
@@ -358,8 +415,11 @@ class ThemeTests(unittest.TestCase):
                     row = picker.cards[key].master
                     self.assertEqual([row.itemcget(i, "fill") for i in row.find_withtag("swatch")],
                                      list(theme.swatches))
-                    self.assertIn(theme.description, [row.itemcget(i, "text") for i in row.find_all()
-                                                      if row.type(i) == "text"])
+                    self.assertEqual(row.itemcget("preview", "fill"), r["navigationBackground"])
+                    labels = [row.itemcget(i, "text") for i in row.find_all() if row.type(i) == "text"]
+                    for label in (theme.description, "Dark" if theme.dark else "Light",
+                                  "Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter"):
+                        self.assertIn(label, labels)
                     for widget in (root, sw.window, sw.full, sw.compact, sw.key_recorder.window,
                                    picker.window, *editor.pages.values()):
                         self.assertEqual(widget["bg"], r["appBackground"])

@@ -172,21 +172,28 @@ def draw_icon(canvas, index, app):
         ink = app.colors.panel_accent
         if contrast(ink, canvas["bg"]) < 3:
             ink = app.colors.panel_text
-        stroke = max(2, size / 22)
-        if index == 0:
-            for x, y in ((16, 12), (33, 24), (21, 36)):
-                canvas.create_line(4, y, 44, y, width=stroke, fill=ink)
-                canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=canvas["bg"], outline=ink, width=stroke)
-        elif index == 1:
-            canvas.create_rectangle(3, 9, 45, 39, width=stroke, outline=ink)
-            canvas.create_text(24, 24, text="CC", font=app.typeface(13, bold=True), fill=ink)
-        else:
-            canvas.create_rectangle(3, 7, 45, 41, width=stroke, outline=ink)
-            canvas.create_oval(29, 13, 36, 20, width=stroke, outline=ink)
-            canvas.create_line(4, 34, 16, 20, 28, 33, 35, 26, 44, 35, width=stroke, fill=ink)
-        canvas.scale("all", 0, 0, size / 48, size / 48)
+        module_icon(canvas, index, size, ink, canvas["bg"], app.typeface(13, bold=True))
     app.root.bind("<<AppearanceChanged>>", draw, add="+")
     draw()
+
+
+def module_icon(canvas, index, size, ink, bg, font, left=0, top=0):
+    """Draw the same pictogram on the home screen and in a theme preview."""
+    stroke = max(1, size / 22)
+    if index == 0:
+        for x, y in ((16, 12), (33, 24), (21, 36)):
+            canvas.create_line(4, y, 44, y, width=stroke, fill=ink, tags="module_icon")
+            canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=bg, outline=ink, width=stroke, tags="module_icon")
+    elif index == 1:
+        canvas.create_rectangle(3, 9, 45, 39, width=stroke, outline=ink, tags="module_icon")
+        canvas.create_text(24, 24, text="CC", font=font, fill=ink, tags="module_icon")
+    else:
+        canvas.create_rectangle(3, 7, 45, 41, width=stroke, outline=ink, tags="module_icon")
+        canvas.create_oval(29, 13, 36, 20, width=stroke, outline=ink, tags="module_icon")
+        canvas.create_line(4, 34, 16, 20, 28, 33, 35, 26, 44, 35, width=stroke, fill=ink, tags="module_icon")
+    canvas.scale("module_icon", 0, 0, size / 48, size / 48)
+    canvas.move("module_icon", left, top)
+    canvas.dtag("module_icon")
 
 
 def appearance_button(button, app, mask_for):

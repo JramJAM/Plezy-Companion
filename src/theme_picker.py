@@ -2,16 +2,64 @@
 import tkinter as tk
 from tkinter import ttk
 
-from appearance import desktop_style
+from appearance import Colors, contrast, desktop_style
+from workbench import PATHS, module_icon
 from viewport import wheel_steps
 from desktop import WINDOWS, bind_close, work_area
 
 
 def rounded(canvas, x, y, right, bottom, radius, **options):
-    return canvas.create_polygon(x + radius, y, right - radius, y, right, y,
-                                 right, y + radius, right, bottom - radius, right, bottom,
-                                 right - radius, bottom, x + radius, bottom, x, bottom,
-                                 x, bottom - radius, x, y + radius, x, y, smooth=True, **options)
+    r = radius
+    return canvas.create_polygon(
+        x + r, y, x + r, y, right - r, y, right - r, y, right, y,
+        right, y + r, right, y + r, right, bottom - r, right, bottom - r, right, bottom,
+        right - r, bottom, right - r, bottom, x + r, bottom, x + r, bottom, x, bottom,
+        x, bottom - r, x, bottom - r, x, y + r, x, y + r, x, y, smooth=True, **options)
+
+
+def symbol(canvas, name, left, center, size, color):
+    for path in PATHS[name]:
+        canvas.create_line(*[(left if i % 2 == 0 else center - size / 2) + n * size / 16
+                             for i, n in enumerate(path)], fill=color, width=max(1, size / 12))
+
+
+def preview(canvas, app, theme, left, top, right):
+    """Render Select Module with the candidate palette and a fictional preset."""
+    c = Colors(app.resources, theme)
+    title, small = app.typeface(8, bold=True), app.typeface(8)
+    unit = title.metrics("linespace")
+    pad = round(unit * .65)
+    height = round(unit * 2.2)
+    y = top + height // 2
+    bottom = top + 4 * height
+    rounded(canvas, left, top, right, bottom, 6, fill=c.sidebar, tags="preview")
+    symbol(canvas, "home", left + pad, y, unit, c.sidebar_text)
+    x = left + 2 * pad + unit
+    canvas.create_text(x, y, text="Select Module", fill=c.sidebar_text, font=title, anchor="w")
+    available = right - x - title.measure("Select Module") - 2 * pad
+    preset = "Preset  ·  Blue Hour" if small.measure("Preset  ·  Blue Hour") <= available else "Blue Hour"
+    if small.measure(preset) <= available:
+        canvas.create_text(right - pad, y, text=preset, fill=c.sidebar_text, font=small, anchor="e")
+
+    for i, name in enumerate(("Conf Control", "Subtitle Control", "Screenshot Sorter")):
+        edge = top + (i + 1) * height
+        y = edge + height // 2
+        bg = c.row_background(i)
+        canvas.create_rectangle(left, edge, right, edge + height, fill=bg, outline="")
+        canvas.create_line(left, edge, right, edge, fill=c.border)
+        size = round(unit * 1.55)
+        ink = c.panel_accent if contrast(c.panel_accent, bg) >= 3 else c.panel_text
+        module_icon(canvas, i, size, ink, bg, app.typeface(6, bold=True), left + pad, y - size // 2)
+        x = left + 2 * pad + size
+        canvas.create_text(x, y, text=name, fill=c.panel_text, font=title, anchor="w")
+        start = right - 4 * pad - small.measure("Open")
+        if x + title.measure(name) + pad <= start:
+            rounded(canvas, start, y - pad - 1, right - pad, y + pad + 1, 4,
+                    fill=c.secondary_button if i else c.button, outline=c.strong if i else c.button)
+            canvas.create_text((start + right - pad) // 2, y, text="Open", font=small,
+                               fill=c.secondary_button_text if i else c.button_text)
+    rounded(canvas, left, top, right, bottom, 6, fill="", outline=c.strong)
+    return bottom
 
 
 class ThemePicker:
@@ -26,15 +74,17 @@ class ThemePicker:
         window.bind("<Escape>", lambda _: self.close())
         left, top, right, bottom = work_area(editor.root)
         scale = max(1, app.typeface().metrics("linespace") / 17)
-        width = min(round(680 * scale), right - left - 32)
-        height = min(round(620 * scale), bottom - top - 72)
+        width = min(round(1040 * scale), right - left - 32)
+        height = min(round(820 * scale), bottom - top - 72)
         x = max(left, min(right - width, editor.root.winfo_rootx() + (editor.root.winfo_width() - width) // 2))
         y = max(top + 32, min(bottom - height, editor.root.winfo_rooty() + (editor.root.winfo_height() - height) // 2))
         window.geometry(f"{width}x{height}+{x}+{y}")
-        editor.label(window, "Color themes", size=17, bold=True).pack(anchor="w", padx=22, pady=(16, 0))
-        self.note = editor.label(window, "Choose a theme to apply it immediately.", color=editor.colors.muted)
+        self.header = app.make(tk.Frame, window, bg=editor.colors.bg)
+        self.header.pack(fill="x", padx=22, pady=(14, 8))
+        self.title = editor.label(self.header, "Color themes", size=17, bold=True)
+        self.note = editor.label(self.header, "Choose a theme to apply it immediately.", color=editor.colors.muted)
         self.note.configure(justify="left")
-        self.note.pack(anchor="w", padx=22, pady=(2, 10))
+        self.header.bind("<Configure>", lambda e: self.fit_header(e.width))
         footer = app.make(tk.Frame, window, bg=editor.colors.bg)
         footer.pack(side="bottom", fill="x", padx=22, pady=(10, 16))
         self.done = ttk.Button(footer, text="Done", command=self.close, style="Accent.TButton")
@@ -50,7 +100,6 @@ class ThemePicker:
         canvas.pack(fill="both", expand=True, padx=(18, 4))
         self.grid = app.make(tk.Frame, canvas, bg=editor.colors.bg)
         self.content = canvas.create_window(0, 0, anchor="nw", window=self.grid)
-        self.grid.bind("<Configure>", self.update_view)
         canvas.bind("<Configure>", self.resize)
 
         def scroll(event):
@@ -61,12 +110,13 @@ class ThemePicker:
             window.bind("<Button-4>", scroll)
             window.bind("<Button-5>", scroll)
 
+        self.layout_width = 0
+        self.columns = 1
         self.cards = {}
         for key, theme in [(None, None), *app.themes.items()]:
             row = app.make(tk.Canvas, self.grid, height=1, width=1, bg=editor.colors.bg,
                            highlightthickness=0, cursor="hand2")
-            row.pack(fill="x", pady=3, padx=3)
-            # Use a real button as the focus and keyboard target for each row.
+            # Use a real button as the focus and keyboard target for each card.
             card = tk.Button(row, text=theme.name if theme else "System Default", relief="flat", bd=0,
                              highlightthickness=0, padx=0, pady=0, takefocus=True, cursor="hand2",
                              font=app.typeface(11, bold=True), anchor="w",
@@ -81,12 +131,21 @@ class ThemePicker:
                 card.bind("<" + direction + ">", self.navigate)
             self.cards[key] = card
         self.refresh()
+        for key in ("Prior", "Next"):
+            window.bind(f"<{key}>", lambda e: canvas.yview_scroll(1 if e.keysym == "Next" else -1, "pages"))
         if not WINDOWS and editor.hotkeys:
             editor.hotkeys.attach(window)
         window.deiconify()
         window.update_idletasks()
         window.grab_set()
         self.cards[app.theme_id].focus_set()
+        self.reveal(self.cards[app.theme_id])
+
+    def fit_header(self, width):
+        inline = self.title.winfo_reqwidth() + self.app.typeface().measure(self.note["text"]) + 24 <= width
+        self.title.grid(row=0, column=0, sticky="w")
+        self.note.configure(wraplength=width)
+        self.note.grid(row=0 if inline else 1, column=int(inline), sticky="w", padx=(12 if inline else 0, 0))
 
     def close(self):
         if self.editor.theme_picker is self:
@@ -106,8 +165,8 @@ class ThemePicker:
     def navigate(self, event):
         cards = list(self.cards.values())
         index = cards.index(event.widget)
-        target = {"Left": index - 1, "Right": index + 1, "Up": index - 1,
-                  "Down": index + 1, "Home": 0, "End": len(cards) - 1}[event.keysym]
+        target = {"Left": index - 1, "Right": index + 1, "Up": index - self.columns,
+                  "Down": index + self.columns if index else 1, "Home": 0, "End": len(cards) - 1}[event.keysym]
         self.choose(cards[max(0, min(target, len(cards) - 1))])
         return "break"
 
@@ -120,11 +179,12 @@ class ThemePicker:
         row = card.master
         selected = bool(row.find_withtag("selected"))
         focus = highlight or self.window.focus_get() == card
-        ink = colors.focus if focus else colors.selected_border if selected else colors.detail
-        row.itemconfigure("border", outline=ink, width=2 if focus or selected else 1)
+        ink = colors.focus if focus else colors.selected_border if selected else colors.border
+        if (focus or selected) and contrast(ink, colors.panel) < 3:
+            ink = colors.panel_text
+        row.itemconfigure("border", outline=ink, width=3 if selected else 2 if focus else 1)
 
-    def update_view(self, event):
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+    def reveal_focus(self):
         current = self.window.focus_get()
         if current in self.cards.values():
             self.reveal(current)
@@ -132,67 +192,105 @@ class ThemePicker:
     def reveal(self, card):
         top = self.canvas.canvasy(0)
         height = self.canvas.winfo_height()
-        row = card.master
-        y = row.winfo_y() - 3
-        end = row.winfo_y() + row.winfo_height() + 3
+        # During reflow Tk has not yet assigned the new widget geometry.
+        bounds = card.master.place_info()
+        if not bounds:
+            return
+        y = int(bounds["y"]) - 3
+        end = y + int(bounds["height"]) + 6
         if y < top or end > top + height:
-            self.canvas.yview_moveto((y if y < top else end - height) / max(1, self.canvas.bbox("all")[3]))
+            target = y if y < top or end - y > height else end - height
+            self.canvas.yview_moveto(target / self.content_height)
 
     def resize(self, event):
         self.canvas.itemconfigure(self.content, width=event.width)
-        self.note.configure(wraplength=max(100, event.width - 8))
-        self.layout(event.width)
+        if event.width != self.layout_width:
+            self.layout(event.width)
+        else:
+            self.reveal_focus()
 
     def layout(self, width):
         if width < 60:
             return
-        app, colors = self.app, self.app.colors
-        font, small = app.typeface(10), app.typeface(9)
-        unit = font.metrics("linespace")
-        chip = round(unit * 1.15)
-        check = round(unit * 1.35)
-        for key, card in self.cards.items():
-            theme = app.themes.get(key)
+        line = self.app.typeface().metrics("linespace")
+        self.layout_width = width
+        gap = round(.8 * line)
+        self.columns = max(1, min(3, width // (16 * line + gap)))
+        cards = list(self.cards.items())
+        y = 4
+        y += self.draw_row(cards[:1], width, y, gap, 1) + gap
+        for start in range(1, len(cards), self.columns):
+            group = cards[start:start + self.columns]
+            y += self.draw_row(group, width, y, gap, self.columns) + gap
+        self.content_height = y - gap + 4
+        self.grid.configure(height=self.content_height)
+        self.canvas.configure(scrollregion=(0, 0, width, self.content_height))
+        # Moving the embedded frame during a scroll must not pull focus back into view.
+        self.reveal_focus()
+
+    def draw_row(self, group, width, y, gap, columns):
+        cell = (width - 8 - gap * (columns - 1)) // columns
+        height = max(self.draw_content(key, card, cell) for key, card in group)
+        for column, (_, card) in enumerate(group):
             row = card.master
-            row.delete("all")
-            right = width - 10
-            edge = right - check - 25
-            compact = edge < 28 * unit
-            swatches = theme.swatches if theme and not app.resources.high_contrast else ()
-            strip = (chip + 3) * len(swatches)
-            space = edge - 16 - (strip + 12 if not compact and swatches else 0)
-            card.configure(bg=colors.panel, fg=colors.panel_text, activebackground=colors.select,
-                           activeforeground=colors.selected, wraplength=space)
-            card.place(x=14, y=9)
-            mode = ("Dark" if theme.dark else "Light") if theme else "Automatic"
-            x = card.winfo_reqwidth() + 25
-            y = 10 + card.winfo_reqheight()
-            if x + small.measure(mode) > space + 12:
-                x = 14
-                y += small.metrics("linespace")
-            row.create_text(x, y - 2, text=mode, fill=colors.panel_muted, font=small, anchor="sw")
-            description = theme.description if theme else f"Follow {desktop_style.SYSTEM_NAME} colors and appearance."
-            item = row.create_text(14, y + 2, text=description, fill=colors.panel_muted,
-                                   font=small, width=space, anchor="nw")
-            height = row.bbox(item)[3] + 12
-            if compact and swatches:
-                height += 2 * unit + 5
-            row.configure(height=height)
-            border = rounded(row, 2, 2, right, height - 2, 10, fill=colors.panel, tags="border")
+            row.place(x=4 + column * (cell + gap), y=y, width=cell, height=height)
+            border = rounded(row, 2, 2, cell - 2, height - 2, 12, fill=self.app.colors.panel, tags="border")
             row.tag_lower(border)
-            left = 14 if compact else edge - strip
-            top = height - 2 * unit - 9 if compact else height // 2 - unit
-            for color in swatches:
-                rounded(row, left, top, left + chip, top + 2 * unit, 5,
-                        fill=color, outline=colors.strong, tags="swatch")
-                left += chip + 3
-            if key == app.theme_id and app.dark_override is None:
-                cx, cy = right - check // 2 - 12, height // 2
-                r = check / 2
-                row.create_oval(cx - r, cy - r, cx + r, cy + r, fill=colors.select, outline="", tags="selected")
-                row.create_line(cx-r*.5, cy, cx-r*.16, cy+r*.34, cx+r*.52, cy-r*.36,
-                                fill=colors.selected, width=max(2, unit // 8))
             self.outline(card)
+        return height
+
+    def draw_content(self, key, card, width):
+        app, c = self.app, self.app.colors
+        theme = app.themes.get(key)
+        row = card.master
+        row.delete("all")
+        small = app.typeface(9)
+        unit = app.typeface().metrics("linespace")
+        pad = round(unit * .8)
+        right = width - pad
+        x = y = pad
+        if theme and not app.resources.high_contrast:
+            y = preview(row, app, theme, pad, y, right) + round(.55 * unit)
+            step = (right - pad + 3) / len(theme.swatches)
+            for i, color in enumerate(theme.swatches):
+                rounded(row, pad + round(i * step), y, pad + round((i + 1) * step) - 3, y + pad, 4,
+                        fill=color, outline=c.strong, tags="swatch")
+            y += pad + round(.45 * unit)
+        if not theme:
+            x += unit + pad
+        end = right - 2 * unit
+        card.configure(bg=c.panel, fg=c.panel_text, activebackground=c.select, activeforeground=c.selected,
+                       wraplength=max(1, end - x - 6))
+        card.place(x=x, y=y)
+        center = y + card.winfo_reqheight() // 2
+        after = y + card.winfo_reqheight()
+        cx, r = right - round(.63 * unit), round(.63 * unit)
+        selected = key == app.theme_id and app.dark_override is None
+        row.create_oval(cx-r, center-r, cx+r, center+r, fill=c.select if selected else "",
+                        outline=c.panel_muted, tags="selected" if selected else "empty")
+        if selected:
+            row.create_line(cx-r*.5, center, cx-r*.16, center+r*.34, cx+r*.52, center-r*.36,
+                            fill=c.selected, width=max(2, unit // 8))
+        x += card.winfo_reqwidth() + 8
+        if theme:
+            mode = "Dark" if theme.dark else "Light"
+            badge = small.measure(mode) + 10
+            half = small.metrics("linespace") // 2 + 2
+            if x + badge > end:
+                x, center = pad, after + half + 3
+            rounded(row, x, center-half, x+badge, center+half, 5, fill=c.panel, outline=c.border)
+            row.create_text(x + badge // 2, center, text=mode, fill=c.panel_muted, font=small)
+            after = max(after, center + half)
+            text = theme.description
+        else:
+            symbol(row, "monitor", pad, center, unit + 2, c.panel_text)
+            text = f"Follow {desktop_style.SYSTEM_NAME} colors and appearance."
+            if x + app.typeface().measure(text) <= end:
+                row.create_text(x, center, text=text, fill=c.panel_muted, font=app.typeface(), anchor="w")
+                return after + pad
+        item = row.create_text(pad, after + 3, text=text, fill=c.panel_muted,
+                               font=small, width=right-pad, anchor="nw")
+        return row.bbox(item)[3] + pad
 
     def refresh(self):
         if self.app.system_resources.high_contrast:
@@ -202,9 +300,11 @@ class ThemePicker:
         elif not self.app.themes:
             note = f"Custom themes are unavailable. System Default follows {desktop_style.SYSTEM_NAME}."
         else:
-            note = ""
+            note = f"{self.cards[self.app.theme_id]['text']} selected."
         self.status.configure(text=note)
         left, top, right, bottom = work_area(self.window if self.window.winfo_viewable() else self.editor.root)
         line = self.app.typeface().metrics("linespace")
         self.window.minsize(min(right - left - 32, max(320, line * 16)), min(bottom - top - 72, 200 + line * 8))
+        if self.header.winfo_width() > 1:
+            self.fit_header(self.header.winfo_width())
         self.layout(self.canvas.winfo_width())
