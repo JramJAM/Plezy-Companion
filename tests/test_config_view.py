@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from theme_samples import samples
 from appearance import Appearance, contrast
 from config_view import build_config_view
 
@@ -18,7 +19,7 @@ class ConfigViewTests(unittest.TestCase):
         self.addCleanup(root.destroy)
         root.overrideredirect(True)
         root.geometry("460x230+6000+6000")
-        self.app = Appearance(root, "copper-night")
+        self.app = Appearance(root, "sample-0", samples(2))
         self.addCleanup(self.app.close)
         self.text = build_config_view(SimpleNamespace(appearance=self.app), root)
         self.gutter = root.grid_slaves(row=0, column=0)[0]

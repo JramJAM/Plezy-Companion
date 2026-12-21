@@ -10,9 +10,11 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from theme_samples import samples
 from editor import Editor
 from live import Playback
 from presets import Store
+from theme_library import load_themes
 
 
 class ModuleTests(unittest.TestCase):
@@ -118,7 +120,8 @@ class ModuleTests(unittest.TestCase):
         editor.toggle_global_subtitles()
         selector.buttons[1].invoke()
         editor.subtitle_size.set(125)
-        editor.select_theme("copper-night")
+        editor.appearance.themes = load_themes(samples(1))
+        editor.select_theme("sample-0")
         self.assertEqual(editor.subtitle_controls(), {"position": "center", "size": 125})
         self.assertTrue(selector.buttons[1].instate(["selected"]))
         editor.subtitle_save.invoke()

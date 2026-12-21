@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from theme_samples import samples
 from appearance import Appearance, Colors, contrast
 from viewport import Viewport
 
@@ -37,7 +38,7 @@ class LinuxAppearanceTests(unittest.TestCase):
         self.assertGreater(view.canvas.xview()[0], 0)
 
     def test_gtk_dpi_and_high_contrast(self):
-        app = Appearance(self.root)
+        app = Appearance(self.root, items=samples(2))
         self.addCleanup(app.close)
         source = app.source
         if source.gtk is None:

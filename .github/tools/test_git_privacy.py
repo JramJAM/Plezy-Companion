@@ -187,17 +187,25 @@ class GitPrivacyTests(GitFixture):
     def test_ignored_exports_and_renamed_settings(self):
         ignored = ["shared_preferences.json", "App/changes.json.bak", "previous-mpv-settings.json",
                    "copy/renamed.json", "mpv.conf", "App/modern-color-schemes.json",
-                   "assets/modern-color-schemes.json.old", "assets/settings.json"]
-        result = self.git("check-ignore", "--no-index", *ignored, "assets/modern-color-schemes.json")
+                   "assets/modern-color-schemes.json.old", "assets/settings.json", git_privacy.CATALOG_PATH]
+        result = self.git("check-ignore", "--no-index", *ignored)
         self.assertEqual(result.splitlines(), ignored)
         self.env.update(APPDATA=str(self.repo), LOCALAPPDATA=str(self.repo))
         (self.repo / "notes.txt").write_text(self.preferences.read_text())
         self.git("add", "notes.txt")
         self.git("commit", "-m", "Add notes", blocked=True)
 
-    def test_catalog_exception_still_blocks_settings(self):
-        catalog = self.repo / "assets/modern-color-schemes.json"
+    def legacy_catalog(self):
+        # Reproduce the rules of older revisions in this disposable repository only.
+        with (self.repo / ".gitignore").open("a") as rules:
+            rules.write("\n!/" + git_privacy.CATALOG_PATH + "\n")
+        self.git("add", ".gitignore")
+        catalog = self.repo / git_privacy.CATALOG_PATH
         catalog.parent.mkdir()
+        return catalog
+
+    def test_catalog_exception_still_blocks_settings(self):
+        catalog = self.legacy_catalog()
         catalog.write_text('{"schemaVersion": 2, "themes": []}')
         self.git("add", str(catalog))
         self.git("commit", "-m", "Add sample catalog")
@@ -206,8 +214,7 @@ class GitPrivacyTests(GitFixture):
         self.git("commit", "-m", "Replace catalog with settings", blocked=True)
 
     def test_changed_test_digest_cannot_authorize_a_catalog_collision(self):
-        catalog = self.repo / git_privacy.CATALOG_PATH
-        catalog.parent.mkdir()
+        catalog = self.legacy_catalog()
         catalog.write_text('{"themes":[]}')
         self.git("add", str(catalog))
         self.git("commit", "-m", "Initial catalog")

@@ -86,7 +86,7 @@ class Editor:
         self.row = None
         self.original_name = ""
         self.original_text = ""
-        self.appearance = root.appearance = Appearance(root, store.local.get("appearance_theme"))
+        self.appearance = root.appearance = Appearance(root, store.local.get("appearance_theme"), store.custom_themes)
         self.theme_picker = None
         self.appearance_job = None
         self.build()

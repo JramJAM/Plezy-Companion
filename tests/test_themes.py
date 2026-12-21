@@ -1,7 +1,6 @@
-"""Exercise the real theme catalog, Tk controls and isolated preference journals."""
+"""Exercise imported themes, Tk controls and isolated preference journals."""
 from contextlib import contextmanager
 from dataclasses import replace
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -12,12 +11,13 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from theme_samples import samples
 from appearance import Colors, desktop_style, channels, contrast, read_resources
 from editor import Editor
 from workbench import mode_mask
 from presets import Store
 import theme_dialogs
-from theme_library import BUNDLE, SYSTEM, TOKENS, load_themes
+from theme_library import SYSTEM, TOKENS, load_themes, read_import
 
 
 class ThemeTests(unittest.TestCase):
@@ -40,12 +40,15 @@ class ThemeTests(unittest.TestCase):
         self.addCleanup(provider.stop)
 
     @contextmanager
-    def running_editor(self):
+    def running_editor(self, *, seed=True):
         root = tk.Tk()
         root.withdraw()
         errors = []
         root.report_callback_exception = lambda *error: errors.append(error)
-        editor = Editor(root, Store(self.prefs, self.journal, set), self.prefs.with_name("unused.exe"))
+        store = Store(self.prefs, self.journal, set)
+        if seed:
+            store.local.setdefault("custom_themes", samples())
+        editor = Editor(root, store, None, fixture=True)
         try:
             root.deiconify()
             root.update()
@@ -56,13 +59,9 @@ class ThemeTests(unittest.TestCase):
             editor.close()
             editor.pool.shutdown(wait=True)
 
-    def test_exact_catalog_and_contrast(self):
-        raw = BUNDLE.read_bytes()
-        approved = Path(__file__).with_name("catalog.sha256").read_bytes()
-        self.assertEqual(approved, hashlib.sha256(raw).hexdigest().encode() + b"\n")
-        items = json.loads(raw)["themes"]
-        self.assertTrue(items)
-        themes = load_themes()
+    def test_imported_colors_and_contrast(self):
+        items = samples()
+        themes = load_themes(items)
         self.assertEqual(list(themes), [item["id"] for item in items])
         for item, theme in zip(items, themes.values()):
             with self.subTest(theme=theme.id), patch("appearance.blend", side_effect=AssertionError):
@@ -355,32 +354,158 @@ class ThemeTests(unittest.TestCase):
                     self.assertEqual(image.get(0, 0), channels(background))
                     self.assertEqual(image.get(int(size * .225), int(size * .525)), channels(ink))
 
-    def test_missing_invalid_and_replaced_catalog(self):
-        sample = json.loads(BUNDLE.read_bytes())["themes"][0]
-        bundle = self.prefs.with_name("catalog.json")
-        self.journal.write_text(json.dumps({"appearance_theme": sample["id"]}))
-        with patch("theme_library.BUNDLE", bundle):
-            self.assertEqual(load_themes(), {})
-            for raw in (b"{", b"[]", b"null", b'{"schemaVersion":2,"themes":{}}', b"\xff"):
-                bundle.write_bytes(raw)
-                self.assertEqual(load_themes(), {})
-            invalid = [None, {}, dict(sample, id=SYSTEM), dict(sample, name=""),
-                       dict(sample, swatches=[]), dict(sample, swatches={"s1": "invalid"}),
-                       dict(sample, roles={**sample["roles"], "inputText": "absent"}),
-                       dict(sample, treatments={"scrimOpacity": 2})]
-            bundle.write_text(json.dumps({"schemaVersion": 2, "themes": invalid}))
-            with self.running_editor() as editor:
-                self.assertIsNone(editor.appearance.theme_id)
-                editor.theme_button.invoke()
-                self.assertEqual(list(editor.theme_picker.cards), [None])
-                self.assertEqual(editor.root["bg"], Colors(self.system).bg)
-            self.assertEqual(json.loads(self.journal.read_bytes())["appearance_theme"], sample["id"])
-            added = dict(sample, id="new-choice", name="New choice")
-            bundle.write_text(json.dumps({"schemaVersion": 2, "themes": [added, *invalid, sample]}))
-            with self.running_editor() as editor:
-                self.assertEqual(editor.appearance.theme_id, sample["id"])
-                editor.theme_button.invoke()
-                self.assertEqual(list(editor.theme_picker.cards), [None, added["id"], sample["id"]])
+    def test_missing_and_damaged_personal_themes(self):
+        sample = samples(1)[0]
+        self.journal.write_text(json.dumps({"appearance_theme": "retired-choice"}))
+        with self.running_editor(seed=False) as editor:
+            self.assertIsNone(editor.appearance.theme_id)
+            editor.theme_button.invoke()
+            self.assertEqual(list(editor.theme_picker.cards), [None])
+            self.assertEqual(editor.root["bg"], Colors(self.system).bg)
+        damaged = [None, {}, sample]
+        self.journal.write_text(json.dumps({"custom_themes": damaged, "appearance_theme": sample["id"]}))
+        with self.running_editor(seed=False) as editor, patch.object(theme_dialogs, "showerror") as error:
+            self.assertEqual(editor.appearance.theme_id, sample["id"])
+            editor.theme_button.invoke()
+            editor.theme_picker.manage.invoke()
+            error.assert_called_once()
+            self.assertIsNone(editor.theme_picker.manager)
+        self.assertEqual(json.loads(self.journal.read_bytes())["custom_themes"], damaged)
+
+    def test_import_rejects_malformed_files_and_reserved_ids(self):
+        sample = samples(1)[0]
+        path = self.prefs.with_name("colors.json")
+        for raw in (b"{", b"[]", b"null", b'{"schemaVersion":2,"themes":{}}', b"\xff",
+                    b'{"schemaVersion":2,"themes":[]}', b'{"schemaVersion":2,"schemaVersion":1}'):
+            path.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                read_import([path])
+        for item in (None, {}, dict(sample, id=SYSTEM), dict(sample, id="manual-dark"),
+                     dict(sample, id="manual-light"), dict(sample, name=""), dict(sample, swatches=[]),
+                     dict(sample, swatches={"s1": "invalid"}), dict(sample, id=sample["id"].upper()),
+                     dict(sample, roles={**sample["roles"], "inputText": "absent"}),
+                     dict(sample, treatments={"scrimOpacity": 2})):
+            path.write_text(json.dumps({"schemaVersion": 2, "themes": [sample, item]}))
+            with self.assertRaises(ValueError):
+                read_import([path])
+
+    def test_manage_import_restart_and_remove(self):
+        first, second, third = samples(3)
+        single, collection = [self.prefs.with_name(name) for name in ("one.json", "pair.json")]
+        single.write_text(json.dumps(first), encoding="utf-8-sig")
+        collection.write_text(json.dumps({"schemaVersion": 2, "themes": [second, third]}))
+        original = collection.read_bytes()
+        with self.running_editor(seed=False) as editor:
+            editor.theme_button.invoke()
+            picker = editor.theme_picker
+            editor.root.update()
+            self.assertEqual(list(picker.cards), [None])
+            self.assertTrue(picker.manage.winfo_ismapped())
+            self.assertLess(picker.manage.winfo_x(), picker.done.winfo_x())
+            picker.manage.invoke()
+            manager = picker.manager
+            editor.root.update()
+            self.assertTrue(manager.remove.instate(["disabled"]))
+            with patch("theme_picker.filedialog.askopenfilenames", return_value=(single, collection)):
+                manager.add.invoke()
+            self.assertEqual(len(manager.list.get_children()), 3)
+            self.assertIsNone(editor.appearance.theme_id)
+            manager.back.invoke()
+            editor.root.update()
+            self.assertEqual(list(picker.cards), [None, first["id"], second["id"], third["id"]])
+            picker.cards[first["id"]].invoke()
+            editor.store.discard()
+        single.unlink()
+        with self.running_editor(seed=False) as editor:
+            self.assertEqual(editor.appearance.theme_id, first["id"])
+            editor.open_themes()
+            picker = editor.theme_picker
+            picker.manage.invoke()
+            manager = picker.manager
+            manager.list.selection_set("1", "2")
+            editor.root.update()
+            with patch.object(theme_dialogs, "askyesno", side_effect=[False, True, True]):
+                manager.remove.invoke()
+                self.assertEqual(len(editor.appearance.themes), 3)
+                manager.remove.invoke()
+                self.assertEqual(list(editor.appearance.themes), [first["id"]])
+                self.assertEqual(editor.appearance.theme_id, first["id"])
+                manager.list.selection_set("0")
+                editor.root.update()
+                manager.remove.invoke()
+            self.assertIsNone(editor.appearance.theme_id)
+            self.assertEqual(editor.store.local["appearance_theme"], SYSTEM)
+            manager.back.invoke()
+            editor.root.update()
+            self.assertEqual(list(picker.cards), [None])
+            self.assertEqual(editor.root["bg"], Colors(self.system).bg)
+        self.assertEqual(collection.read_bytes(), original)
+        with self.running_editor(seed=False) as editor:
+            self.assertFalse(editor.appearance.themes)
+            self.assertIsNone(editor.appearance.theme_id)
+
+    def test_manager_actions_and_escape_at_large_text(self):
+        with self.running_editor() as editor:
+            editor.open_themes()
+            picker = editor.theme_picker
+            picker.window.geometry("350x550")
+            picker.manage.invoke()
+            manager = picker.manager
+            for scale in (100, 225, 100):
+                self.windows.return_value = replace(self.system, scale=scale)
+                editor.apply_appearance()
+                editor.root.update()
+                for widget in (manager.add, manager.remove, manager.back, manager.list):
+                    self.assertTrue(widget.winfo_ismapped())
+                    self.assertGreaterEqual(widget.winfo_x(), 0)
+                    self.assertLessEqual(widget.winfo_x() + widget.winfo_width(), widget.master.winfo_width())
+                self.assertGreaterEqual(manager.list.winfo_height(), 2 * editor.appearance.typeface().metrics("linespace"))
+            picker.window.focus_force()
+            manager.list.focus_set()
+            editor.root.update()
+            manager.list.event_generate("<Control-a>")
+            editor.root.update()
+            self.assertEqual(len(manager.list.selection()), len(editor.appearance.themes))
+            manager.list.event_generate("<Escape>")
+            editor.root.update()
+            self.assertIsNone(picker.manager)
+            self.assertIs(editor.root.focus_get(), picker.manage)
+            self.assertTrue(picker.done.winfo_ismapped())
+
+    def test_import_keeps_manual_mode_and_does_not_revive_retired_choice(self):
+        store = Store(self.prefs, self.journal, set)
+        store.set_theme("sample-0")
+        store.save_themes(samples(2))
+        self.assertEqual(store.local["appearance_theme"], SYSTEM)
+        store.set_theme("manual-light")
+        store.save_themes([])
+        self.assertEqual(store.local["appearance_theme"], "manual-light")
+
+    def test_replace_cancel_and_failed_save(self):
+        first, second = samples(2)
+        path = self.prefs.with_name("collection.json")
+        path.write_text(json.dumps({"schemaVersion": 2, "themes": [dict(second, id=first["id"]), second]}))
+        self.journal.write_text(json.dumps({"custom_themes": [first], "appearance_theme": first["id"]}))
+        before = self.journal.read_bytes()
+        with self.running_editor(seed=False) as editor, patch("theme_picker.filedialog.askopenfilenames",
+                return_value=(path,)), patch.object(theme_dialogs, "askyesnocancel", side_effect=[None, True, False, True]):
+            editor.open_themes()
+            picker = editor.theme_picker
+            picker.manage.invoke()
+            manager = picker.manager
+            manager.add.invoke()
+            with patch("presets.atomic_write", side_effect=OSError("fixture")), patch.object(
+                    theme_dialogs, "showerror") as error:
+                manager.add.invoke()
+                error.assert_called_once()
+            self.assertEqual(self.journal.read_bytes(), before)
+            self.assertEqual(len(picker.cards), 2)
+            manager.add.invoke()
+            self.assertEqual(len(picker.cards), 3)
+            self.assertTrue(editor.appearance.theme.dark)
+            manager.add.invoke()
+            self.assertFalse(editor.appearance.theme.dark)
+            self.assertEqual(picker.cards[first["id"]]["text"], second["name"])
 
     def test_switch_every_card_in_open_windows(self):
         self.prefs.write_text(json.dumps({"mpv_config_presets": json.dumps([{"name": "Demo", "text": ""}])}))
@@ -499,7 +624,7 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(editor.store.local["appearance_theme"], SYSTEM)
 
     def test_restart_contrast_override_and_restore_system(self):
-        first, second = list(load_themes())[:2]
+        first, second = list(load_themes(samples()))[:2]
         with self.running_editor() as editor:
             editor.mode_button.invoke()
             editor.select_theme(first)
@@ -719,7 +844,7 @@ class ThemeTests(unittest.TestCase):
             self.assertFalse(any(isinstance(w, tk.Toplevel) for w in root.winfo_children()))
 
     def test_save_failure_and_discard_preserve_preferences(self):
-        key = next(iter(load_themes()))
+        key = next(iter(load_themes(samples())))
         with self.running_editor() as editor:
             store = editor.store
             with patch.object(store, "_save_local", side_effect=OSError("fixture")), \

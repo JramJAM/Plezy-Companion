@@ -1,14 +1,13 @@
-"""Resolve the bundled Modern Color Schemes roles without changing any swatches."""
+"""Read individual themes and collections and resolve their colors for the editor."""
 from dataclasses import dataclass
-import json
 from pathlib import Path
 import re
 
+from settings_validation import checked_json, valid_text
 
-MODULE_DIR = Path(__file__).resolve().parent
-ASSETS = MODULE_DIR.parent / "assets" if MODULE_DIR.name == "src" else MODULE_DIR
-BUNDLE = ASSETS / "modern-color-schemes.json"
 SYSTEM = "system-default"
+RESERVED = {SYSTEM, "manual-light", "manual-dark"}
+MAX_BYTES = 16 * 1024 * 1024
 
 # Keep the widget vocabulary independent of the collection's schema.
 TOKENS = dict(
@@ -46,32 +45,69 @@ def parse_theme(item):
     mode = item["appearance"]
     swatches = item["swatches"]
     opacity = item["treatments"]["scrimOpacity"]
+    description = item.get("description", "")
     if (item["schemaVersion"] != 2 or mode not in ("light", "dark")
-            or key == SYSTEM or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key)
-            or not isinstance(name, str) or not name.strip() or not name.isprintable()
-            or not isinstance(swatches, dict) or not swatches
+            or not isinstance(key, str) or not key or key.strip() != key or not key.isprintable()
+            or key.casefold() in RESERVED or len(key) > 256
+            or not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > 160
+            or not valid_text(description) or len(description) > 1024
+            or not isinstance(swatches, dict) or not 1 <= len(swatches) <= 64
             or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", value) for value in swatches.values())
             or type(opacity) not in (int, float) or not 0 <= opacity <= 1):
         raise ValueError("Invalid theme metadata or swatches")
     roles = {role: swatches[item["roles"][role]] for role in TOKENS.values()}
-    description = item.get("description")
-    return Theme(key, name, mode == "dark", tuple(swatches.values()), roles, opacity,
-                 description if isinstance(description, str) else "")
+    return Theme(key, name, mode == "dark", tuple(swatches.values()), roles, opacity, description)
 
 
-def load_themes():
-    try:
-        collection = json.loads(BUNDLE.read_text(encoding="utf-8-sig"))
-        if collection["schemaVersion"] != 2 or not isinstance(collection["themes"], list):
-            return {}
-    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+def load_themes(items, *, strict=False):
+    """Keep usable saved entries available, but reject an invalid import as a whole."""
+    if not isinstance(items, list):
+        if strict:
+            raise ValueError("Expected a list of color themes.")
         return {}
-
     themes = {}
-    for item in collection["themes"]:
+    seen = set()
+    for index, item in enumerate(items, 1):
         try:
             theme = parse_theme(item)
-        except (ValueError, TypeError, KeyError):
-            continue  # A broken entry must not prevent using the rest of the collection.
-        themes.setdefault(theme.id, theme)
+        except (ValueError, TypeError, KeyError) as error:
+            if strict:
+                raise ValueError(f"Check the ID, name, colors and roles of theme {index}. "
+                                 "Choose a version 2 theme or collection.") from error
+            continue
+        key = theme.id.casefold()
+        if key in seen:
+            if strict:
+                raise ValueError(f"Theme {index} has a duplicate ID. Choose each theme only once.")
+            continue
+        seen.add(key)
+        themes[theme.id] = theme
     return themes
+
+
+def read_import(paths):
+    """Copy only display data. Never link to or modify the original files."""
+    items = []
+    remaining = MAX_BYTES
+    for path in paths:
+        with Path(path).open("rb") as source:
+            raw = source.read(remaining + 1)
+        remaining -= len(raw)
+        if remaining < 0:
+            raise ValueError("Choose up to 16 MiB of theme files at a time.")
+        try:
+            data = checked_json(raw.decode("utf-8-sig"))
+        except ValueError as error:
+            raise ValueError("Choose valid UTF-8 JSON without duplicate fields.") from error
+        if not isinstance(data, dict) or data.get("schemaVersion") != 2:
+            raise ValueError("Choose a version 2 JSON theme or collection.")
+        batch = data.get("themes", [data])
+        if not isinstance(batch, list) or not batch:
+            raise ValueError("The collection needs at least one theme.")
+        items.extend(batch)
+    load_themes(items, strict=True)
+    return [{**{key: item[key] for key in ("schemaVersion", "id", "name", "appearance", "swatches")},
+             "roles": {role: item["roles"][role] for role in TOKENS.values()},
+             "description": item.get("description", ""),
+             "treatments": {"scrimOpacity": item["treatments"]["scrimOpacity"]}}
+            for item in items]

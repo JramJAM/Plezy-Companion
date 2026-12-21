@@ -1,4 +1,4 @@
-"""Apply desktop resources or a bundled theme to Tk widgets."""
+"""Apply desktop resources or a personal theme to Tk widgets."""
 from dataclasses import dataclass, replace
 import sys
 import weakref
@@ -144,10 +144,10 @@ class Colors:
 
 
 class Appearance:
-    def __init__(self, root, choice=None):
+    def __init__(self, root, choice=None, items=None):
         self.root = root
         self.source = desktop_style.AppearanceSource(root)
-        self.themes = load_themes()
+        self.themes = load_themes(items)
         self.theme_id = choice if isinstance(choice, str) and choice in self.themes else None
         self.dark_override = (choice == 'manual-dark') if choice in ('manual-dark', 'manual-light') else None
         self.resources, self.theme = self.resolve()

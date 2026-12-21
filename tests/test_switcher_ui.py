@@ -6,9 +6,11 @@ import tkinter as tk
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from theme_samples import samples
 from desktop import KeyboardShortcut, MOD_CONTROL, MOD_SHIFT, WINDOWS
 from editor import Editor
 from presets import Store
+from theme_library import load_themes
 
 
 class SwitcherTests(unittest.TestCase):
@@ -53,7 +55,8 @@ class SwitcherTests(unittest.TestCase):
         try:
             key = KeyboardShortcut(ord("B") if WINDOWS else "B", MOD_CONTROL | MOD_SHIFT)
             recorder.capture(key)
-            self.editor.select_theme("copper-night")
+            self.editor.appearance.themes = load_themes(samples(1))
+            self.editor.select_theme("sample-0")
             self.root.update()
             caps = recorder.keys.winfo_children()
             self.assertEqual("".join(cap["text"] for cap in caps), key.label)

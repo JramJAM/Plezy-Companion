@@ -18,7 +18,7 @@ from git_privacy import SCREENSHOTS, PRIVATE_TEXT
 NAME = "JAM Plezy Companion"
 LAUNCHER = NAME + ".cmd"
 COMMON = (
-    "desktop.py", "modern-color-schemes.json", "capture_files.py", "organizer.py", "organizer_view.py",
+    "desktop.py", "capture_files.py", "organizer.py", "organizer_view.py",
     "appearance.py", "config_view.py", "workbench.py", "subtitles.py", "editor.py", "live.py", "presets.py",
     "settings_validation.py", "show_library.py", "shows.py", "switcher.py",
     "theme_dialogs.py", "theme_library.py", "theme_picker.py", "viewport.py",
@@ -69,11 +69,13 @@ def collect(tree, linux=False):
     if prefix + b"app" not in entry or prefix + old in entry:
         raise ValueError("Check the portable launcher paths.")
     files = {launcher: entry, "app/README.md": manual}
-    # Earlier source revisions kept the catalog inside the portable layout.
-    catalog = "assets/" if git("ls-tree", tree, "assets/modern-color-schemes.json") else "App/"
     for name in (LINUX if linux else RUNTIME):
-        folder = catalog if name == "modern-color-schemes.json" else source
-        files["app/" + name] = read(folder + name)
+        files["app/" + name] = read(source + name)
+    # Preserve the bundled catalog only when rebuilding revisions that shipped it.
+    catalog = "modern-color-schemes.json"
+    legacy_path = ("assets/" if source == "src/" else "App/") + catalog
+    if git("ls-tree", tree, legacy_path):
+        files["app/" + catalog] = read(legacy_path)
     for path in sorted(set(images)):
         files["app/" + path] = read(path)
     return {NAME + "/" + key: value for key, value in files.items()}

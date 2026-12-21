@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from settings_validation import (
     LAUNCH_FLAGS, InvalidSetting, checked_json, valid_video_key, validate_document, validate_local,
 )
+from theme_library import RESERVED, SYSTEM, load_themes
 
 
 ACTIVE = "mpv_config_text"
@@ -247,6 +248,21 @@ class Store:
 
     def set_theme(self, choice):
         self._save_local({**self.local, "appearance_theme": choice})
+
+    @property
+    def custom_themes(self):
+        return self.local.get("custom_themes", [])
+
+    def save_themes(self, items):
+        themes = load_themes(items, strict=True)
+        local = {**self.local, "custom_themes": items}
+        choice = local.get("appearance_theme", SYSTEM)
+        # A retired ID must not silently activate a new import on the next launch.
+        if not isinstance(choice, str) or (choice not in RESERVED and
+                                           (choice not in themes or choice not in load_themes(self.custom_themes))):
+            local["appearance_theme"] = SYSTEM
+        self._save_local(local)
+        return themes
 
     @property
     def pending(self):
