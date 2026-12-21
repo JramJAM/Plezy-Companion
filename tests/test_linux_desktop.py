@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Exercise the desktop interface using only isolated settings and local messages."""
 import os
 from pathlib import Path

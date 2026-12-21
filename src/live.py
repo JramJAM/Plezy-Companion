@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Apply presets to Plezy's embedded MPV player over local IPC."""
 
 from contextlib import closing

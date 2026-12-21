@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Follow Plezy's actual MPV screenshot notifications on a dedicated IPC connection."""
 
 from dataclasses import dataclass

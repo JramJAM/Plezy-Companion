@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Screenshot Sorter controls and worker lifetime."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

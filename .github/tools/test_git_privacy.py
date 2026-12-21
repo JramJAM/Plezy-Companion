@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Exercise main synchronization and privacy hooks with synthetic settings and local remotes."""
 
 import hashlib

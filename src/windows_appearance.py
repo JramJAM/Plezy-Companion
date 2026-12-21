@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Read Windows Personalization and update Windows frames and notifications."""
 import ctypes as c
 from ctypes import wintypes as w

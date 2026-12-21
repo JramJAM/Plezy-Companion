@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Disposable Linux Plezy profiles and real process, socket and SQLite checks."""
 from contextlib import closing
 import json

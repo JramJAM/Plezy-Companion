@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Sync the owner's main branch at task boundaries. Never stage or commit files."""
 
 import argparse

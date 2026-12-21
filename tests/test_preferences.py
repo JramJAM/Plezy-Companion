@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Storage, recovery and show detection tests using only disposable files."""
 from contextlib import closing
 import json

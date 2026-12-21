@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Read the Linux desktop's GTK theme and fonts, with a Tk-only fallback."""
 import os
 import tkinter as tk

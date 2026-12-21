@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Check Workbench controls with temporary profiles and no player."""
 from pathlib import Path
 import sys

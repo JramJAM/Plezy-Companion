@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Windows process discovery, global shortcuts, and local MPV IPC."""
 
 import ctypes

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Assemble the Windows ZIP or Linux tar.gz from a reviewed Git revision. Never publish or change refs."""
 import argparse
 from datetime import date
@@ -16,6 +19,7 @@ sys.path.insert(0, str(ROOT / ".github/tools"))
 from git_privacy import SCREENSHOTS, PRIVATE_TEXT
 
 NAME = "JAM Plezy Companion"
+GPL3_SHA256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
 LAUNCHER = NAME + ".cmd"
 COMMON = (
     "desktop.py", "capture_files.py", "organizer.py", "organizer_view.py",
@@ -69,6 +73,13 @@ def collect(tree, linux=False):
     if prefix + b"app" not in entry or prefix + old in entry:
         raise ValueError("Check the portable launcher paths.")
     files = {launcher: entry, "app/README.md": manual}
+    # Keep historical builds faithful to their own revision. Never substitute
+    # the working copy's license for a missing or damaged release file.
+    if b"GPL-3.0-or-later" in entry or git("ls-tree", tree, "LICENSE"):
+        license_text = read("LICENSE")
+        if hashlib.sha256(license_text).hexdigest() != GPL3_SHA256:
+            raise ValueError("Expected the complete, unmodified GNU GPL version 3.")
+        files["app/LICENSE"] = license_text
     for name in (LINUX if linux else RUNTIME):
         files["app/" + name] = read(source + name)
     # Preserve the bundled catalog only when rebuilding revisions that shipped it.

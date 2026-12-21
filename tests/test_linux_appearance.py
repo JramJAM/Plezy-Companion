@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """GTK reads are isolated from the user's settings. No desktop preference is changed."""
 import os
 from pathlib import Path

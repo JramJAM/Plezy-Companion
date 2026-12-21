@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Subtitle placement and sizing controls for the editor and series inspector."""
 import tkinter as tk
 from tkinter import ttk

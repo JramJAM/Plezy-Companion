@@ -219,3 +219,11 @@ On Windows, press **Windows+R**, paste a folder path and press Enter. On Linux, 
 | A shortcut fails or the switcher disappears | Check the combination and video status. On Linux, check keyboard focus. Some desktops keep full-screen video above other windows. Try windowed playback. |
 | Changes conflict | Copy unsaved text and back up both settings folders. Close Plezy and retry. Use **Reload** only if you're ready to discard pending edits in favor of the saved settings. |
 | Settings cannot be read | Close both programs and keep the damaged files for recovery. Restore a known-good backup. If only `changes.json` is damaged, renaming it starts a fresh local profile. Keep the original for queued edits. The file `previous-mpv-settings.json` contains only MPV fields and cannot replace Plezy's full preferences. |
+
+## License
+
+Copyright © 2026 JramJAM.
+
+You may use, share and modify JAM Plezy Companion under the [GNU General Public License](LICENSE), version 3 or any later version you choose (`GPL-3.0-or-later`). Companion comes without warranty. Plezy and other separately installed software have their own licenses.
+
+In a portable copy that includes this notice, open `app/LICENSE` for the full terms. The launcher and the Python files in `app/` are the source code you run. For the complete project, including the packaging scripts, open the GitHub release you downloaded and choose **Source code (zip)** or **Source code (tar.gz)** under **Assets**. Match the release date to your download.

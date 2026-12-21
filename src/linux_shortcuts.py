@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Opt-in GNOME custom shortcut for the existing A/B command."""
 import os
 import shlex

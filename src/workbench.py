@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Shared layout and navigation for the Companion workbench."""
 from math import hypot
 import tkinter as tk

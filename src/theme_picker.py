@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Scrollable theme choices shared by the Windows and Linux desktop editors."""
 import tkinter as tk
 from tkinter import filedialog, ttk

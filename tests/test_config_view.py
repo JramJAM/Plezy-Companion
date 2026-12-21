@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Exercise mpv.conf styling without loading a player profile."""
 from dataclasses import replace
 from pathlib import Path

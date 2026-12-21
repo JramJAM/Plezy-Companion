@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Platform boundary for window geometry, player startup and shortcuts."""
 import os
 from pathlib import Path

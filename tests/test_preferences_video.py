@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Persistent video identities using only synthetic MPV paths and URLs."""
 from pathlib import Path
 import sys

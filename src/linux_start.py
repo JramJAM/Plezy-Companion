@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Linux launcher, optional per-user Tk dependencies and applications menu entry."""
 import ctypes
 import importlib.util

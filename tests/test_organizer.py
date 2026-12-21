@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Use real disposable folders with simulated, authenticated MPV notifications."""
 import json
 import os

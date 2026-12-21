@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Linux Plezy installations, process discovery and local mpv JSON IPC."""
 
 from dataclasses import dataclass

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Exercise screenshot startup choices with synthetic Plezy launches."""
 
 from pathlib import Path

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Synthetic palettes for UI tests. These are never packaged with Companion."""
 from theme_library import TOKENS
 

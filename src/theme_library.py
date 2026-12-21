@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Read individual themes and collections and resolve their colors for the editor."""
 from dataclasses import dataclass
 from pathlib import Path

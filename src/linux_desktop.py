@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Tk shortcuts and explicit desktop commands without system-wide key monitoring."""
 from dataclasses import dataclass
 import errno

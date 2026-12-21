@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Apply desktop resources or a personal theme to Tk widgets."""
 from dataclasses import dataclass, replace
 import sys

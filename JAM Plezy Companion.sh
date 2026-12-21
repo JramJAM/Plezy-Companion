@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 set -eu
 app=$(dirname "$(readlink -f -- "$0")")/src
 if [ -x /usr/bin/python3 ] && [ -f "$app/linux_start.py" ]; then

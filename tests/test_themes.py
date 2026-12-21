@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Exercise imported themes, Tk controls and isolated preference journals."""
 from contextlib import contextmanager
 from dataclasses import replace

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Exercise desktop appearance transitions without changing the user's desktop."""
 from dataclasses import replace
 import ctypes

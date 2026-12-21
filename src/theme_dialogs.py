@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Keep native Windows prompts for System Default and use theme roles for custom prompts."""
 import sys
 import tkinter as tk

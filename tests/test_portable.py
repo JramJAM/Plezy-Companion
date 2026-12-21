@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Portable layouts must work with no source checkout beside them."""
 import importlib.util
 from pathlib import Path
@@ -29,6 +32,11 @@ class PortableTests(unittest.TestCase):
                 self.assertIn(")/app" if linux else "%~dp0app", content)
                 self.assertNotIn("src", content)
                 app = folder / "app"
+                self.assertEqual((app / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
+                self.assertIn("GPL-3.0-or-later", content)
+                self.assertIn("GPL-3.0-or-later", (app / "README.md").read_text(encoding="utf-8"))
+                for module in app.glob("*.py"):
+                    self.assertEqual(module.read_bytes(), (ROOT / "src" / module.name).read_bytes())
                 self.assertEqual((app / "linux_start.py").exists(), linux)
                 self.assertEqual((app / "windows.py").exists(), not linux)
                 for name in ("editor.py", "organizer.py", "organizer_view.py", "capture_files.py",

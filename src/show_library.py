@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Search and edit the per-series settings shared by the playback modules."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor

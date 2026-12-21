@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """JAM Plezy Companion for Windows and Linux."""
 
 from concurrent.futures import ThreadPoolExecutor

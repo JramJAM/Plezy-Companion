@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """End-to-end Workbench behavior with a disposable editor profile."""
 import json
 from pathlib import Path

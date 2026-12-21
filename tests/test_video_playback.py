@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Exercise subtitle scope changes against a synthetic MPV playlist."""
 from copy import deepcopy
 from pathlib import Path

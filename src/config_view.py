@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Non-editable gutter and lightweight styling for the mpv.conf text widget."""
 import tkinter as tk
 

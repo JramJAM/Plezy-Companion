@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Synthetic player and cache tests for Screenshot Organizer."""
 
 from contextlib import closing

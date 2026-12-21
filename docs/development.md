@@ -84,6 +84,14 @@ Run `python -I -B tools/package.py --stage` on Windows or `python3 -I -B tools/p
 
 The checkout launchers use `src/`. The builder redirects them to `app/` in the staged and archived copies. Keep personal theme files out of both distributions. Archive builds default to `dist/packages/`.
 
+## License and source checks
+
+Both portable formats distribute editable source. Verify that `app/LICENSE` matches the root `LICENSE` byte for byte and that the manual links to it. Keep the launcher, Python modules and their notices intact. Linux menu setup points to the extracted files, so keep the entire folder together.
+
+Build both archives from the release commit. Link to that exact commit in the release notes and verify that the release's source downloads include `LICENSE`, both launchers, `src/`, `tools/package.py` and its helper `.github/tools/git_privacy.py`. Keep the matching source available alongside each release, including after same-day updates.
+
+The shared sync tool checks the exact bytes of `.github/tools/git_privacy.py`. Its SPDX notice lives in the adjacent `git_privacy.py.license` file so the check remains valid.
+
 ## Build and check the Linux archive
 
 Run `python3 -I -B tools/package.py --linux --revision HEAD --output dist/packages`. As with the ZIP, a staged Git tree can be used before committing. Extract the entire tar.gz under a new directory with spaces and non-ASCII characters. Verify the executable .sh, `app/` directory, SVG icon, GTK and shortcut modules, theme importer and offline manual. Check the desktop entry with desktop-file-validate, run the fixture, move the extracted copy and confirm that rerunning setup repoints the menu while preserving the test journal. Remove the isolated menu and temporary files. This command does not publish an asset.

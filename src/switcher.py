@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Always-on-top preset controls and shortcut capture."""
 import tkinter as tk
 from tkinter import ttk

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Supplement the pinned hooks with Linux Plezy and per-profile journal checks."""
 import os
 from pathlib import Path

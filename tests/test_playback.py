@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Run the editor and local pipe with synthetic presets, player replies and files."""
 import ctypes
 from ctypes import wintypes as w

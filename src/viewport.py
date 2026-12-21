@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Scroll only when the controls need more space than the window can offer."""
 import tkinter as tk
 from tkinter import ttk

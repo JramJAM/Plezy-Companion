@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Move completed Plezy screenshots without replacing existing files."""
 
 from contextlib import contextmanager

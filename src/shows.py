@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Match the current MPV resource to episode metadata in Plezy's local cache."""
 
 from contextlib import closing

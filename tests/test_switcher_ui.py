@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 JramJAM
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Check both switcher layouts and keyboard capture using isolated preferences."""
 from pathlib import Path
 import sys
