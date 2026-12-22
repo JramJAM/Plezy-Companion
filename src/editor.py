@@ -69,7 +69,7 @@ class Editor:
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.live_task = None
         self.requested_preset = self.playback_preset = None
-        self.video_title = None
+        self.video_title = self.playback_shader = None
         self.live_status = ("off", ())
         self.live_query = None
         self.live_started = self.video_sample = 0
@@ -1113,6 +1113,7 @@ class Editor:
                  global_settings, self.store.video_subtitles, self.temporary_subtitles, self.store.auto_shaders)
         if query != self.live_query:
             self.live_status = ("applying", ())
+            self.playback_shader = None
         if self.live_task is not None and self.live_task.done():
             task, self.live_task = self.live_task, None
             if query == self.live_query:
@@ -1124,6 +1125,7 @@ class Editor:
                 # Only a completed poll for this request can confirm the preset.
                 # Keep it separate from the selection while a new one is applying.
                 self.playback_preset = self.requested_preset if active and self.live_status[0] == "live" else None
+                self.playback_shader = self.player.shaders.confirmed_name if active else None
                 self.video_title = self.player.media_title if active else None
                 self.video_sample = self.live_started if active else 0
                 if video != self.playing_video:
@@ -1171,8 +1173,8 @@ class Editor:
             if active:
                 self.live_status = ("applying", ())
 
-    def set_status(self, summary, detail=""):
-        message = "  ·  ".join(filter(None, (summary, detail)))
+    def set_status(self, *parts):
+        message = "  ·  ".join(filter(None, parts))
         if message != self.playback_status:
             self.playback_status = message
             workbench.fit_readout(self)
@@ -1208,7 +1210,7 @@ class Editor:
             status = "Live switching is off"
             detail = "Enable live switching to use presets during playback."
         elif state == "live":
-            status = "Preset active in playback"
+            status = "" if self.playing_video else "Waiting for Plezy playback"
         elif state == "partial":
             status = "Preset partially applied"
             detail = "Could not apply live: " + ", ".join(failures)
@@ -1221,19 +1223,18 @@ class Editor:
             status = "Waiting for Plezy playback"
         if pending and not detail:
             detail = "Saved in Conf Control. Syncs to Plezy when it closes."
-        if self.playing_show and self.pids and enabled:
-            status = f"{self.playing_show[1]}  ·  {status}"
-        summary = status
-        if self.pids and enabled and self.playing_video:
-            if not self.playing_show and self.video_title:
-                summary = f"{self.video_title}  ·  {summary}"
-            if self.playback_preset:
-                if state == "live" and not self.error:
-                    summary += f"  ·  {self.playback_preset}"
-                else:
-                    summary += f"  ·  Last active preset  ·  {self.playback_preset}"
-        self.set_status(summary, detail)
+        playing = self.pids and enabled and self.playing_video
+        show = self.playing_show[1] if self.playing_show and self.pids and enabled else None
+        title = show or (self.video_title if playing else None)
+        if not status:
+            shader = self.playback_shader if self.store.auto_shaders["enabled"] else None
+            self.set_status(title, self.playback_preset, shader, detail)
+            status = shader or ""
+        else:
+            last = self.playback_preset if playing else None
+            self.set_status(title, status, "Last active preset" if last else None, last, detail)
         if self.switcher:
+            status = "  ·  ".join(filter(None, (show, status)))
             active = self.active_index()
             target = self.comparison_target(active)
             side = next((side for side, row in self.comparison_rows.items() if row == active), None)
@@ -1272,7 +1273,7 @@ class Editor:
             previous_pids = self.observed_pids
             self.pids = self.find_plezy()
             if previous_pids != self.pids:
-                self.playback_preset = self.video_title = None
+                self.playback_preset = self.video_title = self.playback_shader = None
                 self.shortcut_video_active = False
                 self.sync_shortcuts()
             if not self.pids and previous_pids and not self.store.pending:

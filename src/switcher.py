@@ -471,9 +471,13 @@ class FloatingSwitcher:
 
     def update(self, slots, active, name, status, warning, shortcuts, unavailable):
         self.selection.configure(text=name)
-        self.appearance.configure(self.status, text=status, fg=self.colors.warn if warning else self.colors.muted)
         self.compact_name.configure(text=name)
-        self.appearance.configure(self.compact_status, text=status, fg=self.colors.warn if warning else self.colors.muted)
+        for label in (self.status, self.compact_status):
+            self.appearance.configure(label, text=status, fg=self.colors.warn if warning else self.colors.muted)
+            if status and not label.winfo_manager():
+                label.grid()
+            elif not status and label.winfo_manager():
+                label.grid_remove()
         self.shortcut_var.set(shortcuts)
         if unavailable:
             keys = ", ".join(f"F{slot}" for slot in sorted(unavailable))

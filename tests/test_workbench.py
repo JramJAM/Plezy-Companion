@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from editor import Editor, LAUNCH_OPTIONS
 from presets import Store
+from test_auto_shaders import ShaderPipe
 
 
 class WorkbenchTests(unittest.TestCase):
@@ -107,13 +108,14 @@ class WorkbenchTests(unittest.TestCase):
         e.pids = {42}
         e.document["active"] = e.store.disk["active"] = e.player.decorate("contrast=5", True)
         result = (("live", ()), None, ("series", "Sample series"), True, "video")
+        e.open_switcher()
         with patch.object(e.player, "poll", return_value=result):
             e.poll_live()
             e.live_task.result(timeout=3)
             e.poll_live()
             e.update_status()
-            self.assertIn("First", e.connection["text"])
-            self.assertIn("Sample series", e.connection["text"])
+            self.assertEqual(e.connection["text"], "Sample series · First")
+            self.assertEqual(e.switcher.status["text"], "Sample series")
             e.use_saved_preset(1, automatic=True)
             e.live_task.result(timeout=3)
             e.poll_live()
@@ -126,6 +128,67 @@ class WorkbenchTests(unittest.TestCase):
             e.update_status()
             self.assertIn("Second", e.connection["text"])
             self.assertNotIn("First", e.connection["text"])
+
+    def test_toolbar_and_switchers_track_confirmed_shader_across_polls(self):
+        e = self.editor
+        self.root.after_cancel(e.tick_job)
+        e.tick_job = None
+        e.live_task.result(timeout=3)
+        e.pids = {42}
+        e.document["active"] = e.store.disk["active"] = e.player.decorate("contrast=5", True)
+        e.store.save_auto_shaders({"enabled": True, "middle": "NVScaler", "high": "ArtCNN C4F16"})
+        pipe = ShaderPipe()
+        pipe.props["media-title"] = "Episode one"
+        e.player.pipe = pipe
+        e.open_switcher()
+        sw = e.switcher
+
+        def check(title, shader=""):
+            self.assertEqual(e.connection["text"], " · ".join(filter(None, (title, "First", shader))))
+            for label in (sw.status, sw.compact_status):
+                self.assertEqual(label["text"], shader)
+                self.assertEqual(bool(label.winfo_manager()), bool(shader))
+
+        def refresh(title, shader=""):
+            e.poll_live()
+            e.live_task.result(timeout=3)
+            e.update_status()
+            check(title, shader)
+
+        with patch("auto_shaders.shader_paths", side_effect=lambda pid, name: [name + ".glsl"]):
+            e.poll_live()
+            e.live_task.result(timeout=3)
+            refresh("Episode one")
+            refresh("Episode one", "NVScaler")
+            e.playing_show = ("series", "Sample series")
+            e.update_status()
+            self.assertEqual(e.connection["text"], "Sample series · First · NVScaler")
+            self.assertEqual(sw.status["text"], "Sample series  ·  NVScaler")
+            sw.set_compact(True)
+            # Each refresh consumes the previous poll and starts the next one.
+            pipe.props.update({"playlist/0/id": 2, "media-title": "Episode two", "file-size": 30000000})
+            refresh("Episode one", "NVScaler")
+            refresh("Episode two")
+            refresh("Episode two", "ArtCNN C4F16")
+            e.error = "Playback error"
+            e.update_status()
+            self.assertIn(e.error, e.connection["text"])
+            self.assertNotIn("ArtCNN", e.connection["text"])
+            self.assertEqual(sw.compact_status["text"], e.error)
+            e.error = ""
+            pipe.props["glsl-shaders"] = ["manual.glsl"]
+            refresh("Episode two", "ArtCNN C4F16")
+            refresh("Episode two")
+            pipe.props.update({"playlist/0/id": 3, "media-title": "Episode three"})
+            refresh("Episode two")
+            refresh("Episode three")
+            refresh("Episode three", "ArtCNN C4F16")
+            e.store.save_auto_shaders({"enabled": False})
+            e.update_status()
+            check("Episode three")
+            e.poll_live()
+            e.live_task.result(timeout=3)
+            refresh("Episode three")
 
     def test_single_line_status_stays_passive_and_updates(self):
         e = self.editor

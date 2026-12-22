@@ -64,6 +64,7 @@ class ShaderTests(unittest.TestCase):
             self.pipe.props.update({"playlist/0/id": entry, "file-size": size, OPTION: ["previous.glsl"]})
             self.poll(2)
             self.assertEqual(self.pipe.writes[-1], list(PRESETS[choice]))
+            self.assertEqual(self.player.shaders.confirmed_name, None if choice == "Off" else choice)
             self.pipe.props["duration"] = 500
             self.poll(2)
             self.assertEqual(len(self.pipe.writes), entry)
@@ -78,6 +79,43 @@ class ShaderTests(unittest.TestCase):
         self.pipe.props[OPTION] = ["previous.glsl"]
         self.poll(2)
         self.assertEqual(len(self.pipe.writes), 8)
+
+    def test_confirmed_name_requires_current_readback_and_ownership(self):
+        self.rules["middle"] = "ArtCNN C4F16"
+        self.poll()
+        self.assertIsNone(self.player.shaders.confirmed_name)
+        self.poll()
+        self.assertEqual(self.player.shaders.confirmed_name, "ArtCNN C4F16")
+        self.rules["middle"] = "NVScaler"
+        self.pipe.props[OPTION] = MpvError("unavailable")
+        self.poll()
+        self.assertIsNone(self.player.shaders.confirmed_name)
+        self.pipe.props[OPTION] = list(PRESETS["ArtCNN C4F16"])
+        self.poll()
+        self.assertEqual(self.player.shaders.confirmed_name, "ArtCNN C4F16")
+        self.pipe.props[OPTION] = list(PRESETS["NVScaler"])
+        self.poll()
+        self.assertIsNone(self.player.shaders.confirmed_name)
+        self.pipe.on_event({"event": "start-file"})
+        self.poll(2)
+        # Plezy already had this chain. Companion did not apply it.
+        self.assertIsNone(self.player.shaders.confirmed_name)
+        self.assertEqual(len(self.pipe.writes), 1)
+
+    def test_unconfirmed_write_has_no_name(self):
+        self.rules["middle"] = "NVScaler"
+        command = self.pipe.command
+
+        def replaced(op, key, *args):
+            result = command(op, key, *args)
+            if key == LOCAL:
+                self.pipe.props[OPTION] = ["manual.glsl"]
+            return result
+
+        self.pipe.command = replaced
+        self.poll(3)
+        self.assertEqual(len(self.pipe.writes), 1)
+        self.assertIsNone(self.player.shaders.confirmed_name)
 
     def test_invalid_inputs_and_delayed_metadata(self):
         self.assertEqual(average_mbps(22712500, 10), 18.17)
@@ -123,10 +161,12 @@ class ShaderTests(unittest.TestCase):
         self.pipe.props.update({"video-params/gamma": "pq", "file-size": 1})
         self.poll(2)
         self.assertIn("HDR", self.player.shaders.status)
+        self.assertIsNone(self.player.shaders.confirmed_name)
         self.pipe.props.update({"playlist/0/id": 2, "file-size": 30000000})
         self.paths.side_effect = FileNotFoundError
         self.poll(3)
         self.assertIn("unavailable", self.player.shaders.status)
+        self.assertIsNone(self.player.shaders.confirmed_name)
         self.assertEqual(self.pipe.writes, [])
 
     def test_remembered_preset_during_startup_and_manual_change_later(self):

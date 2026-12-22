@@ -124,11 +124,13 @@ def hdr(pipe):
 class AutoShaders:
     def __init__(self):
         self.original = self.applied = None
+        self.applied_name = self.confirmed_name = None
         self.decided = False
         self.waiting_for_data = False
         self.status = "Waiting for playback."
 
     def restore(self, player):
+        self.confirmed_name = None
         if self.applied is None:
             return
         pipe = player.pipe
@@ -138,6 +140,8 @@ class AutoShaders:
         self.applied = None
 
     def update(self, player, rules):
+        # Retain the chain for restoration, but only report a verified readback.
+        self.confirmed_name = None
         try:
             if not rules or not rules["enabled"]:
                 self.restore(player)
@@ -147,6 +151,8 @@ class AutoShaders:
                     self.status = "Shader changed in Plezy. Keeping that choice for this video."
             else:
                 self.choose(player, rules)
+            if self.applied is not None and not player.file_started:
+                self.confirmed_name = self.applied_name
         except ValueError:
             self.status = "Plezy could not read or change the shader. Check playback."
 
@@ -200,6 +206,7 @@ class AutoShaders:
             return
         pipe.command("set_property", LOCAL, paths)
         self.applied = paths
+        self.applied_name = choice if choice != "Off" else None
         if pipe.command("get_property", OPTION) != paths:
             self.applied = None
             self.status = "Plezy changed the shader during setup. Check Remember Player Changes."
