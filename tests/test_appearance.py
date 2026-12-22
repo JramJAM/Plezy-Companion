@@ -152,9 +152,12 @@ class AppearanceTests(unittest.TestCase):
                     tags = [tree.item(i, "tags")[-1] for i in tree.get_children()]
                     self.assertEqual([str(tree.tag_configure(tag, "background")) for tag in tags], rows)
                     group = editor.pages["Select Module"].children["module_list"]
-                    self.assertEqual(group["bg"], colors.strong)
-                    self.assertEqual([c["bg"] for c in group.winfo_children()],
-                                     [colors.bg, colors.alternate_row] * 2)
+                    self.assertEqual(group["bg"], colors.bg)
+                    for button in group.winfo_children():
+                        face, = button.winfo_children()
+                        self.assertEqual(face.itemcget("edge", "fill"), colors.panel)
+                        self.assertEqual(face.itemcget("title", "fill"), colors.panel_text)
+                        self.assertEqual(face.itemcget("description", "fill"), colors.panel_muted)
                     tree = editor.show_library.tree
                     self.assertEqual(str(tree.tag_configure("alternate", "background")), colors.alternate_row)
                     self.assertEqual(str(combo["font"]), str(editor.appearance.typeface()))

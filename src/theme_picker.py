@@ -8,18 +8,9 @@ from tkinter import filedialog, ttk
 from appearance import Colors, contrast, desktop_style
 import theme_dialogs as dialogs
 from theme_library import read_import, load_themes
-from workbench import MODULES, PATHS, module_icon
+from workbench import MODULES, PATHS, module_icon, rounded
 from viewport import AutoScrollbar, wheel_steps
 from desktop import WINDOWS, bind_close, work_area
-
-
-def rounded(canvas, x, y, right, bottom, radius, **options):
-    r = radius
-    return canvas.create_polygon(
-        x + r, y, x + r, y, right - r, y, right - r, y, right, y,
-        right, y + r, right, y + r, right, bottom - r, right, bottom - r, right, bottom,
-        right - r, bottom, right - r, bottom, x + r, bottom, x + r, bottom, x, bottom,
-        x, bottom - r, x, bottom - r, x, y + r, x, y + r, x, y, smooth=True, **options)
 
 
 def symbol(canvas, name, left, center, size, color):

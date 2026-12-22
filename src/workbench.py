@@ -11,10 +11,10 @@ from desktop import WINDOWS
 
 
 MODULES = {
-    "Auto Shaders": "Choose a shader for each video based on its average bitrate.",
-    "Conf Control": "Edit MPV presets and switch them during playback.",
-    "Screenshot Sorter": "Automatically sort new screenshots into folders by show.",
-    "Subtitle Control": "Set dialogue position and size for a video or show.",
+    "Auto Shaders": "Choose shaders by video bitrate.",
+    "Conf Control": "Edit and switch MPV presets.",
+    "Screenshot Sorter": "Organize screenshots by show.",
+    "Subtitle Control": "Adjust subtitle size and position.",
 }
 
 
@@ -175,42 +175,121 @@ def menu_indicators(menu, app):
 
 
 def build_home(editor, page):
-    editor.label(page, "Select Module", size=21, bold=True).pack(anchor="w", padx=36, pady=(30, 20))
-    app, colors = editor.appearance, editor.colors
-    # Expose the same border around the list and between its rows.
-    module_list = app.make(tk.Frame, page, name="module_list", bg=colors.strong, padx=1, pady=1)
-    module_list.pack(fill="x", padx=36, pady=(0, 24))
-    for i, (name, description) in enumerate(MODULES.items()):
-        bg = colors.row_background(i)
-        card = app.make(tk.Frame, module_list, bg=bg, pady=4)
-        card.pack(fill="x", pady=(1 if i else 0, 0))
-        icon = app.make(tk.Canvas, card, bg=bg, width=56, height=56, highlightthickness=0)
-        icon.pack(side="left", padx=20)
-        draw_icon(icon, name, app)
-        action = ttk.Button(card, text=f"Open {name}", command=lambda name=name: editor.open_page(name),
-                            style="TButton" if i else "Accent.TButton", width=-23)
-        action.pack(side="right", padx=20)
-        title = editor.label(card, name, bg=bg, size=14, bold=True)
-        title.pack(anchor="w", pady=(22, 1))
-        note = editor.label(card, description, bg=bg, color=colors.muted)
-        note.pack(anchor="w", pady=(0, 22), padx=(0, 12))
-        for widget in (icon, title, note, card):
-            widget.configure(cursor="hand2")
-            widget.bind("<Button-1>", lambda _, button=action: button.invoke())
+    ModuleCards(editor, page)
 
 
-def draw_icon(canvas, name, app):
-    """Keep the module pictograms tied to the active theme and text scale."""
-    def draw(event=None):
-        size = app.typeface().metrics("linespace") * 3
-        canvas.configure(width=size, height=size)
-        canvas.delete("all")
-        ink = app.colors.panel_accent
-        if contrast(ink, canvas["bg"]) < 3:
-            ink = app.colors.panel_text
-        module_icon(canvas, name, size, ink, canvas["bg"], app.typeface(13, bold=True))
-    app.root.bind("<<AppearanceChanged>>", draw, add="+")
-    draw()
+class ModuleCards:
+    """Size the home grid to the visible viewport, even when the toolbar scrolls."""
+
+    def __init__(self, editor, page):
+        self.app = app = editor.appearance
+        self.viewport = editor.viewport.canvas
+        self.heading = editor.label(page, "Select Module", size=16, bold=True)
+        self.heading.pack(anchor="w")
+        self.group = app.make(tk.Frame, page, name="module_list", bg=app.colors.bg)
+        self.group.pack(anchor="w")
+        self.cards = []
+        self.hover = None
+        self.width = None
+        # Keep native Tab, Space and Return handling under the drawn card face.
+        for name in MODULES:
+            button = ttk.Button(self.group, text=name, takefocus=True, command=lambda n=name: editor.open_page(n))
+            face = app.make(tk.Canvas, button, bg=app.colors.bg, highlightthickness=0, cursor="hand2")
+            face.place(relwidth=1, relheight=1, bordermode="outside")
+            self.cards.append(face)
+            face.bind("<Enter>", self.enter)
+            face.bind("<Leave>", self.leave)
+            face.bind("<ButtonPress-1>", lambda event: event.widget.master.focus_set())
+            face.bind("<ButtonRelease-1>", self.release)
+            for event in ("<FocusIn>", "<FocusOut>"):
+                button.bind(event, lambda _, card=face: self.outline(card))
+        self.viewport.bind("<Configure>", self.resize, add="+")
+        app.root.bind("<<AppearanceChanged>>", self.layout, add="+")
+        self.layout()
+
+    def enter(self, event):
+        self.hover = event.widget
+        self.outline(event.widget)
+
+    def leave(self, event):
+        self.hover = None
+        self.outline(event.widget)
+
+    @staticmethod
+    def release(event):
+        face = event.widget
+        if 0 <= event.x < face.winfo_width() and 0 <= event.y < face.winfo_height():
+            face.master.invoke()
+
+    def outline(self, face):
+        c = self.app.colors
+        focused = self.app.root.focus_get() == face.master
+        color = c.focus if focused else c.panel_accent if self.hover == face else c.strong
+        if (focused or self.hover == face) and contrast(color, c.panel) < 3:
+            color = c.panel_text
+        face.itemconfigure("edge", outline=color, width=3 if focused else 2 if self.hover == face else 1)
+
+    def resize(self, event):
+        if event.width != self.width:
+            self.layout()
+
+    def layout(self, event=None):
+        self.width = self.viewport.winfo_width()
+        if self.width <= 1:
+            return
+        unit = self.app.typeface().metrics("linespace")
+        title = self.app.typeface(13, bold=True)
+        gap = round(unit * .7)
+        margin = min(round(unit * 1.8), self.width // 30)
+        self.heading.pack_configure(padx=margin, pady=(margin, unit))
+        width = max(1, self.width - 2 * margin)
+        # Keep the longest title intact before switching to a single column.
+        minimum = max(title.measure(name) for name in MODULES) + 5 * unit
+        columns = 2 if width >= 2 * minimum + gap else 1
+        cell = (width - gap * (columns - 1)) // columns
+        height = max(self.draw(face, cell, unit, title) for face in self.cards)
+        for index, face in enumerate(self.cards):
+            row, column = divmod(index, columns)
+            face.master.place(x=column * (cell + gap), y=row * (height + gap), width=cell, height=height)
+            face.move("content", 0, height // 2)
+            edge = rounded(face, 2, 2, cell - 2, height - 2, gap, fill=self.app.colors.panel, tags="edge")
+            face.tag_lower(edge)
+            self.outline(face)
+        rows = len(self.cards) // columns
+        self.group.configure(width=width, height=rows * height + (rows - 1) * gap)
+        self.group.pack_configure(padx=margin, pady=(0, margin))
+
+    def draw(self, face, width, unit, title):
+        app, c = self.app, self.app.colors
+        name = face.master["text"]
+        face.delete("all")
+        compact = width < 21 * unit
+        pad = unit // 2 if compact else round(1.4 * unit)
+        size = 2 * unit if compact else 3 * unit
+        x = size + 2 * pad
+        right = width - pad
+        wrap = max(1, right - unit - x)
+        face.create_text(x, 0, anchor="nw", text=name, font=title, width=wrap, fill=c.panel_text, tags="title")
+        y = face.bbox("title")[3] + unit // 3
+        face.create_text(x, y, anchor="nw", text=MODULES[name], font=app.typeface(), width=wrap,
+                         fill=c.panel_muted, tags="description")
+        text_height = face.bbox("description")[3]
+        face.move("all", 0, -text_height // 2)
+        ink = c.panel_accent if contrast(c.panel_accent, c.panel) >= 3 else c.panel_text
+        module_icon(face, name, size, ink, c.panel, app.typeface(9 if compact else 13, bold=True), pad, -size // 2)
+        r = unit // 3
+        face.create_line(right - r, -r, right, 0, right - r, r, fill=c.panel_text, width=max(2, unit / 9))
+        face.addtag_all("content")
+        return max(size, text_height) + 2 * unit
+
+
+def rounded(canvas, x, y, right, bottom, radius, **options):
+    r = radius
+    return canvas.create_polygon(
+        x + r, y, x + r, y, right - r, y, right - r, y, right, y,
+        right, y + r, right, y + r, right, bottom - r, right, bottom - r, right, bottom,
+        right - r, bottom, right - r, bottom, x + r, bottom, x + r, bottom, x, bottom,
+        x, bottom - r, x, bottom - r, x, y + r, x, y + r, x, y, smooth=True, **options)
 
 
 def module_icon(canvas, name, size, ink, bg, font, left=0, top=0):

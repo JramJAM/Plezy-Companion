@@ -558,9 +558,12 @@ class ThemeTests(unittest.TestCase):
                     self.assertEqual(str(editor.preset_tree.tag_configure("even", "background")), r["surface"])
                     self.assertEqual(str(editor.preset_tree.tag_configure("odd", "background")), r["alternateSurface"])
                     group = editor.pages["Select Module"].children["module_list"]
-                    self.assertEqual(group["bg"], r["controlBorder"])
-                    cards = group.winfo_children()
-                    self.assertEqual([c["bg"] for c in cards], [r["surface"], r["alternateSurface"]] * 2)
+                    self.assertEqual(group["bg"], r["appBackground"])
+                    for button in group.winfo_children():
+                        face, = button.winfo_children()
+                        self.assertEqual(face.itemcget("edge", "fill"), r["surface"])
+                        self.assertEqual(face.itemcget("title", "fill"), editor.colors.panel_text)
+                        self.assertEqual(face.itemcget("description", "fill"), editor.colors.panel_muted)
                     self.assertEqual(editor.connection["bg"], r["navigationBackground"])
                     self.assertEqual(editor.connection["fg"], r["navigationText"])
                     self.assertEqual(style.lookup("Treeview", "background", ["selected"]), r["selectedBackground"])

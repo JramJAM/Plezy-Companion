@@ -344,28 +344,59 @@ class ModuleTests(unittest.TestCase):
         group = home.children["module_list"]
         heading = next(w for w in home.winfo_children() if isinstance(w, tk.Label))
         self.assertLess(heading.winfo_y() + heading.winfo_height(), group.winfo_y())
-        first, second, third, fourth = group.winfo_children()
-        self.assertGreater(first.winfo_y(), 0)
-        self.assertLess(first.winfo_y() + first.winfo_height(), second.winfo_y())
-        self.assertLess(second.winfo_y() + second.winfo_height(), third.winfo_y())
-        self.assertLess(third.winfo_y() + third.winfo_height(), fourth.winfo_y())
-        self.assertLess(fourth.winfo_y() + fourth.winfo_height(), group.winfo_height())
-        for card in (first, second, third, fourth):
-            self.assertGreater(card.winfo_x(), 0)
-            self.assertLess(card.winfo_x() + card.winfo_width(), group.winfo_width())
-        buttons = [child for card in (first, second, third, fourth) for child in card.winfo_children()
-                   if isinstance(child, ttk.Button)]
-        self.assertEqual([button["text"] for button in buttons], [f"Open {name}" for name in modules])
-        for card, button in zip((first, second, third, fourth), buttons):
-            self.click(card)
-            self.assertEqual(editor.page, button["text"].removeprefix("Open "))
+        buttons = group.winfo_children()
+        self.assertEqual([button["text"] for button in buttons], modules)
+        for index, button in enumerate(buttons):
+            face, = button.winfo_children()
+            self.assertEqual(face.itemcget("title", "text"), modules[index])
+            self.assertTrue(face.itemcget("description", "text"))
+            face.event_generate("<Enter>")
+            self.assertEqual(float(face.itemcget("edge", "width")), 2)
+            face.event_generate("<Leave>")
+            self.click(face)
+            self.assertEqual(editor.page, modules[index])
             editor.navigation["Select Module"].invoke()
             self.root.update()
-            self.click(button)
-            self.assertEqual(editor.page, button["text"].removeprefix("Open "))
+            button.focus_force()
+            self.root.update()
+            self.assertEqual(float(face.itemcget("edge", "width")), 3)
+            button.event_generate("<Return>" if index % 2 else "<space>")
+            self.root.update()
+            self.assertEqual(editor.page, modules[index])
             editor.navigation["Select Module"].invoke()
             self.root.update()
             self.assertEqual(editor.page, "Select Module")
+
+    def test_home_cards_follow_visible_width_and_keep_descriptions(self):
+        e = self.editor
+        group = e.pages["Select Module"].children["module_list"]
+        self.root.deiconify()
+        sizes = []
+        for width in (1250, 950, 740, 550, 1250):
+            self.root.geometry(f"{width}x520")
+            self.root.update()
+            first, second, third, fourth = group.winfo_children()
+            self.assertEqual(len({b.winfo_width() for b in group.winfo_children()}), 1)
+            self.assertLessEqual(group.winfo_x() + group.winfo_width(), e.viewport.canvas.winfo_width())
+            sizes.append(group.winfo_width())
+            if second.winfo_x() > first.winfo_x():
+                self.assertEqual(first.winfo_y(), second.winfo_y())
+                self.assertEqual(first.winfo_x(), third.winfo_x())
+                self.assertEqual(second.winfo_x(), fourth.winfo_x())
+                self.assertLess(first.winfo_width(), second.winfo_x())
+                self.assertLess(first.winfo_height(), third.winfo_y())
+                self.assertLessEqual(group.winfo_width() - second.winfo_x() - second.winfo_width(), 1)
+            else:
+                self.assertEqual(first.winfo_width(), group.winfo_width())
+            for button in group.winfo_children():
+                face, = button.winfo_children()
+                self.assertLess(face.bbox("title")[3], face.bbox("description")[1])
+                left, top, right, bottom = face.bbox("description")
+                self.assertGreater(left, 0)
+                self.assertLess(right, face.winfo_width())
+                self.assertLess(bottom, face.winfo_height())
+        self.assertEqual(sizes[0], sizes[-1])
+        self.assertTrue(all(a > b for a, b in zip(sizes[:3], sizes[1:4])))
 
     def wait_for_organizer(self, predicate):
         deadline = time.monotonic() + 6
