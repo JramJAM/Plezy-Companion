@@ -53,7 +53,7 @@ class WorkbenchTests(unittest.TestCase):
         self.root.update()
         self.assertEqual(editor.active_index(), 1)
         self.assertEqual(tree.selection(), ("1",))
-        self.assertIn("Second", editor.active_label["text"])
+        self.assertNotIn("Second", editor.playback_status)
 
     def test_toolbar_settings_persist_across_navigation_and_reload(self):
         editor = self.editor
@@ -66,7 +66,7 @@ class WorkbenchTests(unittest.TestCase):
             tab.invoke()
             self.root.update()
             self.assertEqual(editor.page, name)
-            for control in (editor.active_label, editor.connection, editor.reload_button, editor.live_button):
+            for control in (editor.connection, editor.reload_button, editor.live_button):
                 self.assertTrue(control.winfo_ismapped())
             self.assertIs(editor.viewport.body.pack_slaves()[-1], editor.pages[name].master)
             self.assertEqual(editor.tab_marks[name]["bg"], editor.colors.sidebar_focus)
@@ -80,8 +80,10 @@ class WorkbenchTests(unittest.TestCase):
         self.root.geometry("550x320")
         self.root.update()
         self.assertEqual(self.root.winfo_height(), 320)
-        self.assertIs(e.active_label.master.master, e.launch_button.master)
-        self.assertIs(e.connection.master, e.active_label.master)
+        self.assertIs(e.connection.master, e.launch_button.master)
+        self.assertEqual(e.connection["bg"], e.launch_button.master["bg"])
+        self.assertEqual(e.connection["fg"], e.colors.sidebar_text)
+        self.assertEqual(str(e.connection["font"]), str(e.appearance.typeface()))
         actions = (e.reload_button, e.live_button, e.theme_button, e.mode_button)
         for left, right in zip(actions, actions[1:]):
             self.assertIs(left.master, right.master)
@@ -116,7 +118,7 @@ class WorkbenchTests(unittest.TestCase):
             e.live_task.result(timeout=3)
             e.poll_live()
             e.update_status()
-            self.assertIn("Second", e.active_label["text"])
+            self.assertNotIn("Second", e.playback_status)
             self.assertIn("First", e.connection["text"])
             self.assertIn("Applying", e.connection["text"])
             e.live_task.result(timeout=3)
@@ -125,7 +127,7 @@ class WorkbenchTests(unittest.TestCase):
             self.assertIn("Second", e.connection["text"])
             self.assertNotIn("First", e.connection["text"])
 
-    def test_wrapped_status_is_available_by_keyboard(self):
+    def test_single_line_status_has_full_mouse_and_keyboard_details(self):
         e = self.editor
         self.root.after_cancel(e.tick_job)
         e.tick_job = None
@@ -133,25 +135,35 @@ class WorkbenchTests(unittest.TestCase):
         e.document["active"] = e.store.disk["active"] = e.player.line
         e.playing_show = ("fixture", "Long episode name " * 8)
         e.live_status = ("partial", tuple(f"option-{i}" for i in range(15)))
-        e.active_label.configure(text="Selected for Plezy  ·  " + "Long preset " * 12)
-        e.update_status()
+        label = e.connection
         for size in ("1500x800", "550x320", "1200x710"):
             self.root.geometry(size)
+            e.set_status("Ready")
             self.root.update()
-            for label in (e.active_label, e.connection, e.status):
-                self.assertGreaterEqual(label.winfo_height(), label.winfo_reqheight())
-            self.assertLessEqual(e.connection.winfo_x() + e.connection.winfo_width(), e.status.winfo_x())
-            self.assertLessEqual(e.connection.master.winfo_rootx() + e.connection.master.winfo_width(),
-                                 e.launch_button.winfo_rootx())
+            height = label.master.winfo_height()
+            e.update_status()
+            self.root.update()
+            self.assertEqual(label.master.winfo_height(), height)
+            self.assertTrue(label["text"].endswith("…"))
+            self.assertNotIn("Selected for Plezy", e.playback_status)
+            self.assertIn("option-14", e.playback_status)
+            self.assertLessEqual(label.winfo_x() + label.winfo_width(), e.launch_button.winfo_x())
         with patch("editor.messagebox.showinfo") as details:
-            e.connection.master.focus_force()
+            label.focus_force()
             self.root.update()
-            e.connection.master.event_generate("<Return>")
-            self.root.update()
-            text = details.call_args.args[1]
-            for label in (e.active_label, e.connection, e.status):
-                self.assertIn(label["text"], text)
-            self.assertIn("option-14", text)
+            for event in ("<Return>", "<space>", "<Button-1>"):
+                label.event_generate(event)
+                self.root.update()
+                details.assert_called_once_with("Playback status", e.playback_status, parent=self.root)
+                details.reset_mock()
+        e.error = "First line\nSecond line"
+        e.playing_show = None
+        e.update_status()
+        self.root.update()
+        self.assertEqual(label["text"], "First line Second line")
+        self.assertEqual(e.playback_status, e.error)
+        self.assertEqual(label["bg"], e.colors.sidebar)
+        self.assertEqual(label["fg"], e.colors.sidebar_text)
 
     def test_narrow_layout_keeps_draft_and_reverses_on_resize(self):
         editor = self.editor

@@ -582,7 +582,6 @@ class Editor:
                 tree.focus(str(row))
                 tree.see(str(row))
         self.style_preset_rows()
-        self.active_label.configure(text="Selected for Plezy  ·  " + self.active_name(active))
         full = len(favorites) == FAVORITE_COUNT and self.row not in favorites
         favorite_text = "Remove favorite" if self.row in favorites else "Favorites full" if full else "Add favorite"
         self.favorite_button.configure(text=favorite_text,
@@ -1173,9 +1172,14 @@ class Editor:
             if active:
                 self.live_status = ("applying", ())
 
+    def set_status(self, summary, detail=""):
+        message = "  ·  ".join(filter(None, (summary, detail)))
+        if message != self.playback_status:
+            self.playback_status = message
+            workbench.fit_readout(self)
+
     def show_status(self, _event=None):
-        lines = (self.active_label["text"], self.connection["text"], self.status["text"])
-        messagebox.showinfo("Playback status", "\n\n".join(filter(None, lines)), parent=self.root)
+        messagebox.showinfo("Playback status", self.playback_status, parent=self.root)
         return "break"
 
     def update_status(self):
@@ -1224,13 +1228,6 @@ class Editor:
             detail = "Saved in Conf Control. Syncs to Plezy when it closes."
         if self.playing_show and self.pids and enabled:
             status = f"{self.playing_show[1]}  ·  {status}"
-        role = "information"
-        if self.error:
-            role = "error"
-        elif state == "partial":
-            role = "warn"
-        elif state == "live":
-            role = "success"
         summary = status
         if self.pids and enabled and self.playing_video:
             if not self.playing_show and self.video_title:
@@ -1240,9 +1237,7 @@ class Editor:
                     summary += f"  ·  {self.playback_preset}"
                 else:
                     summary += f"  ·  Last active preset  ·  {self.playback_preset}"
-        self.appearance.configure_status(self.connection, summary, role)
-        self.status.configure(text=detail)
-        workbench.fit_readout(self)
+        self.set_status(summary, detail)
         if self.switcher:
             active = self.active_index()
             target = self.comparison_target(active)
@@ -1406,7 +1401,7 @@ def main():
 
         def report_error(kind, _error, _traceback):
             editor.error = f"Unexpected {kind.__name__}. Check your changes before retrying."
-            editor.appearance.configure_status(editor.connection, editor.error, "error")
+            editor.set_status(editor.error)
 
         root.report_callback_exception = report_error
         root.deiconify()

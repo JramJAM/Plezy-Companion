@@ -47,16 +47,23 @@ def configure_styles(app):
 
 
 def fit_readout(editor):
-    """Share the second line with the detail, wrapping both without losing messages."""
-    # The module below may scroll horizontally. Keep the text readable at
-    # the left edge even when the canvas is narrower than the toolbar.
-    width = min(editor.active_label.master.winfo_width(), editor.viewport.shell.winfo_width() - 54)
-    icon_space = editor.appearance.typeface().metrics("linespace") + 12
-    editor.active_label.configure(wraplength=max(120, width - icon_space))
-    detail = editor.status["text"]
-    reserve = min(width // 2, editor.appearance.typeface().measure(detail) + 18) if detail else 16
-    editor.connection.configure(wraplength=max(120, width - reserve - 4))
-    editor.status.configure(wraplength=max(80, width - editor.connection.winfo_reqwidth() - 16))
+    """Fit the single status line without widening the toolbar or losing the full message."""
+    label = editor.connection
+    font = editor.appearance.typeface()
+    # The viewport can be narrower than the horizontally scrollable toolbar.
+    width = min(label.winfo_width(), editor.viewport.canvas.winfo_width() - 16)
+    available = max(0, width - label.icons.width() - 10)
+    text = " ".join(editor.playback_status.split())
+    if font.measure(text) > available:
+        low, high = 0, len(text)
+        while low < high:
+            mid = (low + high + 1) // 2
+            if font.measure(text[:mid] + "…") <= available:
+                low = mid
+            else:
+                high = mid - 1
+        text = text[:low].rstrip() + "…"
+    label.configure(text=text)
 
 
 def build_toolbar(editor, options):
@@ -99,27 +106,17 @@ def build_toolbar(editor, options):
     bar = app.make(tk.Frame, body, bg=c.sidebar, padx=6, pady=1)
     bar.pack(fill="x")
     bar.columnconfigure(0, weight=1)
-    readout = app.make(tk.Frame, bar, bg=c.sidebar, takefocus=True, highlightthickness=1,
-                       highlightbackground=c.sidebar, highlightcolor=c.sidebar_focus)
-    readout.grid(row=0, column=0, sticky="ew", padx=10)
-    readout.columnconfigure(1, weight=1)
-    editor.active_label = editor.label(readout, "", bg=c.sidebar, color=c.sidebar_text)
-    editor.active_label.grid(row=0, column=0, columnspan=2, sticky="ew")
-    editor.active_label.configure(width=1, justify="left", pady=0)
-    icon(editor.active_label, app, "monitor", navigation=True)
-    editor.connection = editor.label(readout, "", bg=c.sidebar, color=c.sidebar_text, bold=True)
-    editor.connection.configure(justify="left", pady=0, wraplength=180)
-    editor.connection.grid(row=1, column=0, sticky="w")
-    editor.status = editor.label(readout, "", bg=c.sidebar, color=c.sidebar_text)
-    editor.status.configure(width=1, justify="left", pady=0)
-    editor.status.grid(row=1, column=1, sticky="ew", padx=(8, 0))
-    readout.bind("<Configure>", lambda _: fit_readout(editor))
-    editor.viewport.shell.bind("<Configure>", lambda _: fit_readout(editor), add="+")
-    readout.bind("<Return>", editor.show_status)
-    readout.bind("<space>", editor.show_status)
-    for label in (editor.active_label, editor.connection, editor.status):
-        label.configure(cursor="hand2")
-        label.bind("<Button-1>", editor.show_status)
+    editor.playback_status = ""
+    editor.connection = label = editor.label(bar, "", bg=c.sidebar, color=c.sidebar_text)
+    label.configure(width=1, takefocus=True, cursor="hand2", highlightthickness=1,
+                    highlightbackground=c.sidebar, highlightcolor=c.sidebar_focus)
+    icon(label, app, "monitor", navigation=True)
+    label.grid(row=0, column=0, sticky="ew", padx=10)
+    label.bind("<Configure>", lambda _: fit_readout(editor))
+    editor.viewport.canvas.bind("<Configure>", lambda _: fit_readout(editor), add="+")
+    editor.root.bind("<<AppearanceChanged>>", lambda _: fit_readout(editor), add="+")
+    for event in ("<Return>", "<space>", "<Button-1>"):
+        label.bind(event, editor.show_status)
     editor.mode_hint = editor.label(editor.root, "", bg=c.panel, color=c.panel_text)
     editor.mode_hint.configure(padx=8, pady=4, relief="solid", borderwidth=1)
     editor.update_mode_button()

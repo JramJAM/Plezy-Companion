@@ -369,10 +369,10 @@ class EditorTests(unittest.TestCase):
             e.live_status = ("partial", ("vo",))
             e.update_status()
             self.assertIn("partially applied", e.connection["text"])
-            self.assertIn("vo", e.status["text"])
+            self.assertIn("vo", e.playback_status)
             e.live_status = ("waiting", ())
             e.update_status()
-            self.assertIn("Wayland", e.status["text"])
+            self.assertIn("Wayland", e.playback_status)
 
     def test_launch_guard_failed_poll_recovery_and_monitor_bounds(self):
         e = self.editor
