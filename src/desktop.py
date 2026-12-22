@@ -112,9 +112,9 @@ def restore_window(root, saved, scale=100):
     # Tk geometry specifies the client size but includes the frame in its position.
     max_width = max(1, right - left - 32)
     max_height = max(1, bottom - top - 64)
-    root.minsize(min(550, max_width), min(380, max_height))
+    root.minsize(min(550, max_width), min(320, max_height))
     width = min(max(550, width), max_width)
-    height = min(max(380, height), max_height)
+    height = min(max(320, height), max_height)
     if not valid:
         x = left + (right - left - width) // 2
         y = top + (bottom - top - height) // 2

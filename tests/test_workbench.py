@@ -8,6 +8,7 @@ import sys
 import tempfile
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from editor import Editor, LAUNCH_OPTIONS
@@ -65,11 +66,92 @@ class WorkbenchTests(unittest.TestCase):
             tab.invoke()
             self.root.update()
             self.assertEqual(editor.page, name)
-            self.assertEqual(editor.playback_bar.winfo_ismapped(), name != "Per-Show Settings")
+            for control in (editor.active_label, editor.connection, editor.reload_button, editor.live_button):
+                self.assertTrue(control.winfo_ismapped())
+            self.assertIs(editor.viewport.body.pack_slaves()[-1], editor.pages[name].master)
             self.assertEqual(editor.tab_marks[name]["bg"], editor.colors.sidebar_focus)
         self.assertTrue(editor.dirty())
         reopened = Store(self.prefs, self.journal, set)
         self.assertEqual(reopened.launch_options, dict.fromkeys(LAUNCH_OPTIONS, True))
+
+    def test_compact_toolbar_order_minimum_and_commands(self):
+        e = self.editor
+        self.assertEqual(self.root.minsize(), (550, 320))
+        self.root.geometry("550x320")
+        self.root.update()
+        self.assertEqual(self.root.winfo_height(), 320)
+        self.assertIs(e.active_label.master.master, e.launch_button.master)
+        self.assertIs(e.connection.master, e.active_label.master)
+        actions = (e.reload_button, e.live_button, e.theme_button, e.mode_button)
+        for left, right in zip(actions, actions[1:]):
+            self.assertIs(left.master, right.master)
+            self.assertLessEqual(left.winfo_x() + left.winfo_width(), right.winfo_x())
+            self.assertIs(left.tk_focusNext(), right)
+        e.live_button.invoke()
+        self.assertTrue(e.player.enabled(e.document["active"]))
+        self.assertEqual(e.live_button["text"], "Disable live switching")
+        e.live_button.invoke()
+        self.assertFalse(e.player.enabled(e.document["active"]))
+        e.error = "Fixture error"
+        e.reload_button.invoke()
+        self.assertFalse(e.error)
+        self.assertIn("Plezy is closed", e.connection["text"])
+
+    def test_playback_confirmation_survives_pending_selection(self):
+        e = self.editor
+        self.root.after_cancel(e.tick_job)
+        e.tick_job = None
+        e.live_task.result(timeout=3)
+        e.pids = {42}
+        e.document["active"] = e.store.disk["active"] = e.player.decorate("contrast=5", True)
+        result = (("live", ()), None, ("series", "Sample series"), True, "video")
+        with patch.object(e.player, "poll", return_value=result):
+            e.poll_live()
+            e.live_task.result(timeout=3)
+            e.poll_live()
+            e.update_status()
+            self.assertIn("First", e.connection["text"])
+            self.assertIn("Sample series", e.connection["text"])
+            e.use_saved_preset(1, automatic=True)
+            e.live_task.result(timeout=3)
+            e.poll_live()
+            e.update_status()
+            self.assertIn("Second", e.active_label["text"])
+            self.assertIn("First", e.connection["text"])
+            self.assertIn("Applying", e.connection["text"])
+            e.live_task.result(timeout=3)
+            e.poll_live()
+            e.update_status()
+            self.assertIn("Second", e.connection["text"])
+            self.assertNotIn("First", e.connection["text"])
+
+    def test_wrapped_status_is_available_by_keyboard(self):
+        e = self.editor
+        self.root.after_cancel(e.tick_job)
+        e.tick_job = None
+        e.pids = {42}
+        e.document["active"] = e.store.disk["active"] = e.player.line
+        e.playing_show = ("fixture", "Long episode name " * 8)
+        e.live_status = ("partial", tuple(f"option-{i}" for i in range(15)))
+        e.active_label.configure(text="Selected for Plezy  ·  " + "Long preset " * 12)
+        e.update_status()
+        for size in ("1500x800", "550x320", "1200x710"):
+            self.root.geometry(size)
+            self.root.update()
+            for label in (e.active_label, e.connection, e.status):
+                self.assertGreaterEqual(label.winfo_height(), label.winfo_reqheight())
+            self.assertLessEqual(e.connection.winfo_x() + e.connection.winfo_width(), e.status.winfo_x())
+            self.assertLessEqual(e.connection.master.winfo_rootx() + e.connection.master.winfo_width(),
+                                 e.launch_button.winfo_rootx())
+        with patch("editor.messagebox.showinfo") as details:
+            e.connection.master.focus_force()
+            self.root.update()
+            e.connection.master.event_generate("<Return>")
+            self.root.update()
+            text = details.call_args.args[1]
+            for label in (e.active_label, e.connection, e.status):
+                self.assertIn(label["text"], text)
+            self.assertIn("option-14", text)
 
     def test_narrow_layout_keeps_draft_and_reverses_on_resize(self):
         editor = self.editor

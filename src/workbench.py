@@ -37,13 +37,26 @@ def configure_styles(app):
     style.configure("Appearance.Flat.TButton", padding=(5, 5), anchor="center")
     style.configure("Pane.TButton", anchor="w", font=app.typeface(11))
     selected = c.accent if contrast(c.accent, c.sidebar) >= 4.5 else c.sidebar_focus
-    style.configure("Tab.Flat.TButton", padding=(15, 7), font=app.typeface(11))
-    style.configure("Current.Tab.Flat.TButton", foreground=selected, font=app.typeface(11, bold=True))
+    style.configure("Tab.Flat.TButton", padding=(7 if WINDOWS else 3, 6), font=app.typeface())
+    style.configure("Current.Tab.Flat.TButton", foreground=selected, font=app.typeface(bold=True))
     style.configure("Presets.Treeview", background=c.panel, fieldbackground=c.panel,
                     foreground=c.caption, font=app.typeface(11), borderwidth=0,
                     rowheight=app.typeface(11).metrics("linespace") + 16)
     style.map("Presets.Treeview", bordercolor=[("focus", c.focus), ("!focus", c.panel)],
               lightcolor=[("focus", c.focus), ("!focus", c.panel)])
+
+
+def fit_readout(editor):
+    """Share the second line with the detail, wrapping both without losing messages."""
+    # The module below may scroll horizontally. Keep the text readable at
+    # the left edge even when the canvas is narrower than the toolbar.
+    width = min(editor.active_label.master.winfo_width(), editor.viewport.shell.winfo_width() - 54)
+    icon_space = editor.appearance.typeface().metrics("linespace") + 12
+    editor.active_label.configure(wraplength=max(120, width - icon_space))
+    detail = editor.status["text"]
+    reserve = min(width // 2, editor.appearance.typeface().measure(detail) + 18) if detail else 16
+    editor.connection.configure(wraplength=max(120, width - reserve - 4))
+    editor.status.configure(wraplength=max(80, width - editor.connection.winfo_reqwidth() - 16))
 
 
 def build_toolbar(editor, options):
@@ -61,16 +74,21 @@ def build_toolbar(editor, options):
         mark = app.make(tk.Frame, nav, height=3, bg=c.sidebar)
         mark.grid(row=1, column=column, sticky="ew", padx=4)
         editor.tab_marks[name] = mark
+    actions = len(editor.pages) + 1
+    editor.reload_button = ttk.Button(nav, text="Reload", style="Flat.TButton", command=editor.reload)
+    editor.reload_button.grid(row=0, column=actions)
+    editor.live_button = ttk.Button(nav, style="Flat.TButton", command=editor.toggle_live)
+    editor.live_button.grid(row=0, column=actions + 1)
     editor.theme_button = ttk.Button(nav, name="themes", text="Color themes", compound="image", takefocus=True,
                                      style="Appearance.Flat.TButton", command=editor.open_themes)
-    editor.theme_button.grid(row=0, column=len(editor.pages) + 1, padx=(5, 6))
+    editor.theme_button.grid(row=0, column=actions + 2, padx=(5, 6))
     icon(editor.navigation["Select Module"], app, "home", navigation=True)
     appearance_button(editor.theme_button, app, palette_mask)
     editor.mode_button = ttk.Button(nav, name="switch_mode", style="Appearance.Flat.TButton", compound="image",
                                     command=editor.toggle_mode)
     appearance_button(editor.mode_button, app, lambda size: mode_mask(size, not app.resources.dark))
-    editor.mode_button.grid(row=0, column=len(editor.pages) + 2)
-    for column in (len(editor.pages) + 1, len(editor.pages) + 2):
+    editor.mode_button.grid(row=0, column=actions + 3)
+    for column in (actions + 2, actions + 3):
         nav.columnconfigure(column, uniform="appearance")
     editor.mode_button.grid_configure(padx=(0, 11))
     for event in ("<Enter>", "<FocusIn>", "<Leave>", "<FocusOut>"):
@@ -78,18 +96,30 @@ def build_toolbar(editor, options):
         editor.theme_button.bind(event, editor.describe_mode)
 
     app.make(tk.Frame, body, height=1, bg=c.detail).pack(fill="x")
-    bar = app.make(tk.Frame, body, bg=c.sidebar, padx=6, pady=2)
+    bar = app.make(tk.Frame, body, bg=c.sidebar, padx=6, pady=1)
     bar.pack(fill="x")
     bar.columnconfigure(0, weight=1)
-    editor.active_label = editor.label(bar, "", bg=c.sidebar, color=c.sidebar_text)
-    editor.active_label.grid(row=0, column=0, sticky="ew", padx=10)
-    editor.active_label.configure(width=1, justify="left")
+    readout = app.make(tk.Frame, bar, bg=c.sidebar, takefocus=True, highlightthickness=1,
+                       highlightbackground=c.sidebar, highlightcolor=c.sidebar_focus)
+    readout.grid(row=0, column=0, sticky="ew", padx=10)
+    readout.columnconfigure(1, weight=1)
+    editor.active_label = editor.label(readout, "", bg=c.sidebar, color=c.sidebar_text)
+    editor.active_label.grid(row=0, column=0, columnspan=2, sticky="ew")
+    editor.active_label.configure(width=1, justify="left", pady=0)
     icon(editor.active_label, app, "monitor", navigation=True)
-    def wrap_selection(event):
-        available = event.width - app.typeface().metrics("linespace") - 12
-        event.widget.configure(wraplength=max(100, available))
-
-    editor.active_label.bind("<Configure>", wrap_selection)
+    editor.connection = editor.label(readout, "", bg=c.sidebar, color=c.sidebar_text, bold=True)
+    editor.connection.configure(justify="left", pady=0, wraplength=180)
+    editor.connection.grid(row=1, column=0, sticky="w")
+    editor.status = editor.label(readout, "", bg=c.sidebar, color=c.sidebar_text)
+    editor.status.configure(width=1, justify="left", pady=0)
+    editor.status.grid(row=1, column=1, sticky="ew", padx=(8, 0))
+    readout.bind("<Configure>", lambda _: fit_readout(editor))
+    editor.viewport.shell.bind("<Configure>", lambda _: fit_readout(editor), add="+")
+    readout.bind("<Return>", editor.show_status)
+    readout.bind("<space>", editor.show_status)
+    for label in (editor.active_label, editor.connection, editor.status):
+        label.configure(cursor="hand2")
+        label.bind("<Button-1>", editor.show_status)
     editor.mode_hint = editor.label(editor.root, "", bg=c.panel, color=c.panel_text)
     editor.mode_hint.configure(padx=8, pady=4, relief="solid", borderwidth=1)
     editor.update_mode_button()

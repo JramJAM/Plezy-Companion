@@ -68,6 +68,8 @@ class Editor:
         self.player = LivePlayer(store.preferences)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.live_task = None
+        self.requested_preset = self.playback_preset = None
+        self.video_title = None
         self.live_status = ("off", ())
         self.live_query = None
         self.live_started = self.video_sample = 0
@@ -193,7 +195,6 @@ class Editor:
                       for name in ("Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter",
                                    "Auto Shaders", "Per-Show Settings")}
         workbench.build_toolbar(self, LAUNCH_OPTIONS)
-        self.build_footer(self.viewport.body)
         content.pack(fill="both", expand=True)
         workbench.build_home(self, self.pages["Select Module"])
         self.build_configuration(self.pages["Conf Control"])
@@ -348,31 +349,6 @@ class Editor:
             icon.put(self.colors.button_text, to=(x - 1, y, x + 2, y + 3))
         self.root.iconphoto(True, icon)
         self.icon = icon
-
-    def build_footer(self, content):
-        self.playback_bar = self.appearance.make(tk.Frame, content, bg=self.colors.bg)
-        self.appearance.make(tk.Frame, self.playback_bar, height=1, bg=self.colors.detail).pack(fill="x")
-        controls = self.appearance.make(tk.Frame, self.playback_bar, bg=self.colors.bg)
-        controls.pack(side="right", padx=10, pady=9)
-        self.reload_button = ttk.Button(controls, text="Reload", command=self.reload)
-        self.reload_button.pack(side="left")
-        self.live_button = ttk.Button(controls, command=self.toggle_live)
-        self.live_button.pack(side="left", padx=6)
-        readout = self.appearance.make(tk.Frame, self.playback_bar, bg=self.colors.bg)
-        readout.pack(side="left", fill="both", expand=True, padx=13, pady=7)
-        self.connection = self.label(readout, "", color=self.colors.accent, bold=True)
-        self.connection.configure(justify="left")
-        self.connection.pack(anchor="w")
-        self.status = self.label(readout, "", color=self.colors.muted, size=10)
-        self.status.configure(justify="left", wraplength=490)
-        self.status.pack(fill="x", pady=(2, 0))
-
-        def wrap_readout(event):
-            width = max(self.appearance.typeface().measure("0") * 25, min(490, event.width - 4))
-            self.connection.configure(wraplength=width)
-            self.status.configure(wraplength=width)
-
-        readout.bind("<Configure>", wrap_readout)
 
     def subtitle_scope(self):
         override = self.store.global_subtitles
@@ -643,10 +619,7 @@ class Editor:
             self.update_status()
         self.viewport.home()
         if name == "Per-Show Settings":
-            self.playback_bar.pack_forget()
             self.show_library.open()
-        else:
-            self.playback_bar.pack(side="bottom", fill="x", before=self.pages[name].master)
         self.navigation[name].focus_set()
 
     def show_editor(self):
@@ -1150,6 +1123,10 @@ class Editor:
                 except Exception:
                     self.live_status, locator, show, active, video = ("waiting", ()), None, None, False, None
                     self.error = "Playback could not be checked. Reload to retry."
+                # Only a completed poll for this request can confirm the preset.
+                # Keep it separate from the selection while a new one is applying.
+                self.playback_preset = self.requested_preset if active and self.live_status[0] == "live" else None
+                self.video_title = self.player.media_title if active else None
                 self.video_sample = self.live_started if active else 0
                 if video != self.playing_video:
                     self.temporary_subtitles = None
@@ -1161,6 +1138,7 @@ class Editor:
         if self.live_task is None:
             self.live_query = (query[0], query[1], self.document["active"], self.store.subtitles,
                                global_settings, self.store.video_subtitles, self.temporary_subtitles, self.store.auto_shaders)
+            self.requested_preset = self.active_name(self.active_index())
             self.live_started = time.time_ns()
             self.live_task = self.pool.submit(self.player.poll, *self.live_query)
 
@@ -1194,6 +1172,11 @@ class Editor:
             self.use_saved_preset(row, automatic=True)
             if active:
                 self.live_status = ("applying", ())
+
+    def show_status(self, _event=None):
+        lines = (self.active_label["text"], self.connection["text"], self.status["text"])
+        messagebox.showinfo("Playback status", "\n\n".join(filter(None, lines)), parent=self.root)
+        return "break"
 
     def update_status(self):
         if self.page == "Per-Show Settings":
@@ -1248,8 +1231,18 @@ class Editor:
             role = "warn"
         elif state == "live":
             role = "success"
-        self.appearance.configure_status(self.connection, status, role)
+        summary = status
+        if self.pids and enabled and self.playing_video:
+            if not self.playing_show and self.video_title:
+                summary = f"{self.video_title}  ·  {summary}"
+            if self.playback_preset:
+                if state == "live" and not self.error:
+                    summary += f"  ·  {self.playback_preset}"
+                else:
+                    summary += f"  ·  Last active preset  ·  {self.playback_preset}"
+        self.appearance.configure_status(self.connection, summary, role)
         self.status.configure(text=detail)
+        workbench.fit_readout(self)
         if self.switcher:
             active = self.active_index()
             target = self.comparison_target(active)
@@ -1289,6 +1282,7 @@ class Editor:
             previous_pids = self.observed_pids
             self.pids = self.find_plezy()
             if previous_pids != self.pids:
+                self.playback_preset = self.video_title = None
                 self.shortcut_video_active = False
                 self.sync_shortcuts()
             if not self.pids and previous_pids and not self.store.pending:

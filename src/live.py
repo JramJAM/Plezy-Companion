@@ -209,6 +209,7 @@ class LivePlayer:
             self.session += 1
         self.playback = playback
         self.shaders = AutoShaders()
+        self.media_title = None
         self.local_original = {}
         self.local_values = {}
         self.local_failures = ()
@@ -284,6 +285,15 @@ class LivePlayer:
                 if self.reapply:
                     self.last_request = None
             show = self.detector.detect(locator)
+            if playback and not show and self.media_title is None:
+                # MPV can fall back to a URL or path. Never display those as titles.
+                self.media_title = ""
+                try:
+                    title = self.pipe.command("get_property", "media-title")
+                    if isinstance(title, str) and not any(char in title for char in "/\\?#"):
+                        self.media_title = " ".join(title.split())
+                except MpvError:
+                    pass
             settings = self.subtitle_settings(show, subtitles, global_settings, videos, temporary)
             if target != self.last_request:
                 if self.local_original:

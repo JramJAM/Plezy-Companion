@@ -32,6 +32,7 @@ class Playlist:
         self.writes = []
         self.reject = None
         self.codec = "subrip"
+        self.title = "Sample film"
         self.entry = 0
         self.load(FIRST)
 
@@ -55,7 +56,7 @@ class Playlist:
                 return key.split("/")[1] in self.backup
             return {"idle-active": self.path is None, "eof-reached": False, "video-params/w": 1920,
                     "current-tracks/sub/codec": self.codec,
-                    "pause": False, "path": self.path, "playlist-playing-pos": 0,
+                    "pause": False, "media-title": self.title, "path": self.path, "playlist-playing-pos": 0,
                     "playlist/0/id": self.entry, CORE_STATE: deepcopy(self.core)}[key]
         if op not in ("set", "set_property"):
             raise AssertionError(op)
@@ -85,6 +86,15 @@ class ScopedPlaybackTests(unittest.TestCase):
         self.assertEqual(status, expected)
         self.assertEqual(active, playback is not None)
         return playback
+
+    def test_media_title_is_file_specific_and_skips_paths(self):
+        self.poll()
+        self.assertEqual(self.player.media_title, "Sample film")
+        for title in (FIRST, "/media/clip", None):
+            self.mpv.title = title
+            self.mpv.load(SECOND)
+            self.poll()
+            self.assertFalse(self.player.media_title)
 
     def test_return_to_video_then_reset_without_changing_core(self):
         first = self.poll()
