@@ -98,6 +98,31 @@ class Colors:
         values["sidebar_disabled"] = readable("disabled", "sidebar", "sidebar_text")
         values["input_disabled"] = readable("disabled", "input", "input_text")
         values["panel_disabled"] = readable("disabled", "panel", "caption")
+        # Imported themes and contrast mode supply exact selection and surface
+        # pairs. Only mix tints for the standard desktop palette.
+        values.update(navigation=values["sidebar"], navigation_edge=values["sidebar_focus"],
+                      highlight=values["select"], highlight_text=values["selected"],
+                      tint=values["panel"], tint_text=values["caption"], rule=values["detail"],
+                      heading=readable("accent", "bg", "text"))
+        if not custom and not resources.high_contrast:
+            for role, amount in (("highlight", .23), ("tint", .11)):
+                surface = blend(values["bg"], values["button"], amount)
+                if contrast(values["text"], surface) >= 4.5:
+                    values[role] = surface
+                    values[role + "_text"] = values["text"]
+            accent = readable("button", "bg", "accent")
+            values["rule"] = blend(values["bg"], accent, .45)
+            values["heading"] = blend(values["text"], accent, .6)
+            values["heading"] = readable("heading", "bg", "text")
+            tint = blend(values["bg"], values["button"], .13)
+            if contrast(tint, values["sidebar_text"]) >= 4.5:
+                values["navigation"] = tint
+                gray = blend(tint, values["sidebar_text"], .64)
+                if contrast(gray, tint) >= 4.5 and contrast(gray, values["sidebar"]) >= 4.5:
+                    values["sidebar_disabled"] = gray
+                else:
+                    values["sidebar_disabled"] = readable("disabled", "navigation", "sidebar_text")
+            values["navigation_edge"] = readable("button", "navigation", "sidebar_focus", 3)
         # Some schemes deliberately give adjacent surfaces the same swatch.
         values["alternate_border"] = (values["strong"] if values["alternate_row"] == values["row"]
                                       else values["border"])
@@ -114,7 +139,7 @@ class Colors:
                           border=border, warn=ink, disabled=gray, hover=highlight, caption=caption)
         else:
             panel = blend(bg, text, .075)
-            alternate_row = blend(bg, text, .20)
+            alternate_row = blend(panel if resources.dark else bg, text, .045)
             accents = resources.accents
             accent = next((a for a in accents if all(contrast(a, surface) >= 4.5
                                                      for surface in (bg, panel, alternate_row))), text)

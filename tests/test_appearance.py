@@ -127,7 +127,8 @@ class AppearanceTests(unittest.TestCase):
                     else:
                         base = resources.background
                         panel = blend(base, resources.foreground, .075)
-                        main, side = (panel, base) if resources.dark else (base, panel)
+                        main = panel if resources.dark else base
+                        side = colors.navigation
                     self.assertEqual(root["bg"], main)
                     self.assertEqual(editor.navigation["Conf Control"].master["bg"], side)
                     self.assertEqual(editor.launch_button.master["bg"], side)
@@ -145,7 +146,7 @@ class AppearanceTests(unittest.TestCase):
                         if hr == 0:
                             self.assertEqual(bool(value.value), resources.dark and not resources.high_contrast)
                     self.assertEqual(editor.config["bg"], colors.input)
-                    self.assertEqual(style.lookup("Presets.Treeview", "foreground"), colors.panel_text)
+                    self.assertEqual(style.lookup("Presets.Treeview", "foreground"), colors.text)
                     rows = [colors.bg, colors.alternate_row, colors.bg]
                     self.assertNotEqual(rows[0], rows[1])
                     tree = editor.preset_tree

@@ -397,5 +397,5 @@ class EditorTests(unittest.TestCase):
                              view.body.winfo_reqwidth() > view.canvas.winfo_width())
             self.root.geometry("550x390")
             self.root.update()
-            self.assertTrue(e.viewport.horizontal.winfo_ismapped())
+            self.assertEqual(view.horizontal.winfo_ismapped(), view.body.winfo_reqwidth() > view.canvas.winfo_width())
             self.assertTrue(e.viewport.vertical.winfo_ismapped())

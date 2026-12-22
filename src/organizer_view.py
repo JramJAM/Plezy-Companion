@@ -36,7 +36,7 @@ class OrganizerView:
                 return
             detail = "Watching will start the next time Plezy launches."
         else:
-            detail = "To start automatically when Plezy launches, turn on screenshot watching in Startup options."
+            detail = "To start automatically when Plezy launches, use Startup options."
         self.show("Watching is off", detail)
 
     def player_started(self):
@@ -53,42 +53,50 @@ class OrganizerView:
 
     def build(self, page):
         editor = self.editor
-        body = editor.appearance.make(tk.Frame, page, bg=editor.colors.bg)
-        body.pack(fill="both", expand=True, padx=36, pady=24)
-        editor.label(body, "Screenshot Sorter", size=21, bold=True).pack(anchor="w")
+        app, c = editor.appearance, editor.colors
+        body = app.make(tk.Frame, page, bg=c.bg)
+        body.pack(fill="both", expand=True)
 
-        def note(text):
-            label = editor.label(body, text, color=editor.colors.muted)
+        def note(text, *, gap=0, muted=False):
+            label = editor.label(body, text, size=12, color=c.muted if muted else c.text)
             label.configure(justify="left", width=1)
-            label.pack(fill="x", pady=(4, 10))
-            label.bind("<Configure>", lambda e: label.configure(wraplength=max(250, e.width - 6)))
+            label.pack(fill="x", pady=(gap, 0))
+            label.bind("<Configure>", lambda e: label.configure(wraplength=max(1, e.width - 6)))
             return label
 
-        note("Move new screenshots into a folder for each show. Existing pictures stay where they are. "
-             "If Companion can’t identify the show, it moves the screenshot to Unsorted.")
-        editor.label(body, "Move screenshots to", bold=True).pack(anchor="w", pady=(10, 3))
-        row = editor.appearance.make(tk.Frame, body, bg=editor.colors.bg)
-        row.pack(fill="x", pady=(0, 10))
-        entry = ttk.Entry(row, textvariable=self.destination, width=30)
-        entry.pack(side="left", expand=True, fill="x")
-        button = ttk.Button(row, text="Browse…", command=self.browse)
-        button.pack(side="left", padx=(10, 0))
-        self.open_button = ttk.Button(row, text="Open Folder", command=self.open_destination)
-        self.open_button.pack(side="left", padx=(8, 0))
-        self.controls.extend((entry, button))
-        editor.label(body, "Plezy screenshot folder", bold=True).pack(anchor="w", pady=(8, 0))
+        note("Move new screenshots into a folder for each show. Existing files stay where they are. "
+             "Screenshots from unknown shows go to Unsorted.")
+        editor.label(body, "Move screenshots to", size=15, bold=True, color=c.heading).pack(anchor="w", pady=(24, 18))
+        row = app.make(tk.Frame, body, bg=c.bg)
+        row.pack(fill="x")
+        entry = ttk.Entry(row, textvariable=self.destination, width=12)
+        entry.pack(side="left", expand=True, fill="both")
+        self.browse_button = ttk.Button(row, text="Browse…", style="Save.TButton", command=self.browse)
+        self.browse_button.pack(side="left", padx=(12, 0), ipady=2)
+        self.open_button = ttk.Button(row, text="Open Folder", style="Save.TButton", command=self.open_destination)
+        self.open_button.pack(side="left", padx=(10, 0), ipady=2)
+        self.controls.extend((entry, self.browse_button))
+        self.destination.trace_add("write", self.update_open_button)
+        self.update_open_button()
+
+        editor.label(body, "Plezy screenshot folder", size=15, bold=True, color=c.heading).pack(anchor="w", pady=(30, 10))
         self.source = note("Detected automatically while watching.")
-        note("Enable live switching and play a video. Companion follows folder changes and moves only "
-             "screenshots that Plezy confirms it saved.")
-        note("Start and Stop control this session. Startup options control the next Plezy launch.")
-        editor.appearance.make(tk.Frame, body, bg=editor.colors.detail, height=1).pack(fill="x", pady=10)
-        row = editor.appearance.make(tk.Frame, body, bg=editor.colors.bg)
-        row.pack(fill="x", pady=(6, 2))
-        self.toggle = ttk.Button(row, style="Accent.TButton", command=self.toggle_watch)
-        self.toggle.pack(side="left")
-        self.status = editor.label(row, "", bold=True)
-        self.status.pack(side="left", padx=14)
-        self.detail = note("")
+        note("Enable live switching and keep a video open so Plezy can confirm each screenshot. "
+             "Companion follows folder changes.", gap=20)
+        app.make(tk.Frame, body, bg=c.rule, height=1).pack(fill="x", pady=29)
+        row = app.make(tk.Frame, body, bg=c.bg)
+        row.pack(fill="x")
+        self.indicator = editor.label(row, "", size=20, color=c.accent)
+        self.indicator.pack(side="left")
+        self.status = editor.label(row, "", size=15, bold=True)
+        self.status.pack(side="left", padx=(10, 32))
+        self.toggle = ttk.Button(row, style="Watch.Accent.TButton", command=self.toggle_watch)
+        self.toggle.pack(side="left", ipadx=14, ipady=4)
+        self.detail = note("", gap=26, muted=True)
+
+    def update_open_button(self, *_):
+        ready = self.destination.get().strip() and self.open_job is None
+        self.open_button.state(["!disabled" if ready else "disabled"])
 
     def browse(self):
         folder = filedialog.askdirectory(parent=self.editor.root, title="Move screenshots to", mustexist=True)
@@ -104,7 +112,7 @@ class OrganizerView:
                 self.open_job = self.editor.root.after(75, finish)
                 return
             self.open_job = None
-            self.open_button.state(["!disabled"])
+            self.update_open_button()
             try:
                 task.result()
             except (ValueError, OSError) as error:
@@ -118,6 +126,7 @@ class OrganizerView:
         self.editor.appearance.configure_status(self.status, status, role)
         self.detail.configure(text=detail)
         enabled = self.watch is not None
+        self.indicator.configure(text="●" if enabled else "○")
         self.toggle.configure(text="Stop watching" if enabled else "Start watching")
         for widget in self.controls:
             widget.state(["disabled" if enabled else "!disabled"])

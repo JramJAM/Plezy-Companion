@@ -45,7 +45,7 @@ def preview(canvas, app, theme, left, top, right):
         canvas.create_line(left, edge, right, edge, fill=c.border)
         size = round(unit * 1.55)
         ink = c.panel_accent if contrast(c.panel_accent, bg) >= 3 else c.panel_text
-        module_icon(canvas, name, size, ink, bg, app.typeface(6, bold=True), left + pad, y - size // 2)
+        module_icon(canvas, name, size, ink, bg, left + pad, y - size // 2)
         x = left + 2 * pad + size
         canvas.create_text(x, y, text=name, fill=c.panel_text, font=title, anchor="w")
         start = right - 4 * pad - small.measure("Open")

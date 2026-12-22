@@ -7,6 +7,7 @@ from tkinter import ttk
 
 from auto_shaders import BANDS, CHOICES, CUTOFFS, valid_rules
 from presets import Conflict
+from workbench import check_indicator
 import theme_dialogs
 
 
@@ -19,66 +20,134 @@ class ShaderView:
         self.pickers = {}
         app, colors = editor.appearance, editor.colors
         body = app.make(tk.Frame, page, bg=colors.bg)
-        body.pack(fill="both", expand=True, padx=36, pady=16)
+        body.pack(fill="both", expand=True)
         header = app.make(tk.Frame, body, bg=colors.bg)
         header.pack(fill="x")
-        editor.label(header, "Auto Shaders", size=21, bold=True).pack(side="left")
         self.toggle = self.checkbox(header, "Enable Auto Shaders")
-        self.toggle.pack(side="left", padx=24)
+        self.toggle.configure(style="Heading.App.TCheckbutton")
+        check_indicator(self.toggle, app)
+        self.toggle.pack(side="left")
 
-        def note(text):
+        def note(text, *, indent=0, gap=6):
             label = editor.label(body, text, color=colors.muted)
-            label.configure(justify="left", width=1)
-            label.pack(fill="x", pady=(3, 6))
-            label.bind("<Configure>", lambda e: label.configure(wraplength=max(240, e.width - 6)))
-            return label
+            self.wrap(label)
+            label.pack(fill="x", padx=(indent, 0), pady=(gap, 0))
 
+        note("Choose a shader once per video based on bitrate.", indent=31, gap=1)
+        self.build_cutoffs(body)
+        self.build_table(body, saved)
+        note("Shader choices save automatically and apply to the next video.", gap=12)
+        playback = app.make(tk.Frame, body, bg=colors.bg)
+        playback.pack(fill="x", pady=(16, 0))
+        editor.label(playback, "Current playback", size=13, bold=True, color=colors.heading).pack(side="left")
+        self.status = editor.label(playback, "", size=12)
+        self.wrap(self.status)
+        self.status.pack(side="left", expand=True, fill="x", padx=(18, 0))
+        self.ranges()
+
+        app.make(tk.Frame, body, bg=colors.rule, height=1).pack(fill="x", pady=(22, 12))
+        warning = app.make(tk.Frame, body, bg=colors.bg)
+        warning.pack(fill="x")
+        conflict = editor.label(warning, "Warning — Plezy’s remembered shader can conflict with Auto Shaders",
+                                bold=True, color=colors.warn)
+        self.wrap(conflict)
+        self.stop_saving = ttk.Button(warning, text="Set Plezy to Don’t save", command=self.stop_remembering)
+        self.stop_saving.pack(side="right", padx=(12, 0))
+        conflict.pack(fill="x", expand=True, side="left")
+        note("In Plezy, go to Settings → Video Playback → Remember Player Changes → Shader Preset → Don’t save. "
+             "Or close Plezy and use the button above. Enabling Auto Shaders alone leaves this setting unchanged.")
         note("Companion chooses once per video, including autoplay episodes. Its choice overrides Plezy’s "
              "remembered shader for this playback. Later changes in Plezy take priority.")
         note("Auto Shaders applies presets directly to the video. Plezy’s in-player shader selector may still "
              "show a different preset or Off while the effect is active.")
-        warning = app.make(tk.Frame, body, bg=colors.bg)
-        warning.pack(fill="x", pady=(4, 0))
-        editor.label(warning, "Warning — Plezy’s remembered shader can conflict with Auto Shaders",
-                     bold=True).pack(side="left")
-        self.stop_saving = ttk.Button(warning, text="Set Plezy to Don’t save", command=self.stop_remembering)
-        self.stop_saving.pack(side="left", padx=16)
-        note("In Plezy, go to Settings → Video Playback → Remember Player Changes → Shader Preset → Don’t save. "
-             "Or close Plezy and use the button above. Enabling Auto Shaders alone leaves this setting unchanged.")
-        form = app.make(tk.Frame, body, bg=colors.bg)
-        form.pack(fill="x", pady=(5, 0))
+        note("Choose Off to remove processing or Keep Plezy setting to leave a range alone.")
+
+    @staticmethod
+    def wrap(label):
+        label.configure(justify="left", width=1)
+        label.bind("<Configure>", lambda e: label.configure(wraplength=max(1, e.width - 6)))
+
+    def build_cutoffs(self, body):
+        editor = self.editor
+        form = editor.appearance.make(tk.Frame, body, bg=editor.colors.bg)
+        form.pack(fill="x", pady=21)
+        pairs = []
         for column, heading in enumerate(("Low limit (Mbps)", "Medium limit (Mbps)", "High limit (Mbps)")):
-            editor.label(form, heading, bold=True).grid(row=0, column=column, sticky="w", padx=(0, 20))
-            field = ttk.Entry(form, name=CUTOFFS[column], width=16, textvariable=self.cutoffs[column])
-            field.grid(row=1, column=column, sticky="ew", padx=(0, 20), pady=(5, 16))
+            form.columnconfigure(column, weight=1)
+            group = editor.appearance.make(tk.Frame, form, bg=editor.colors.bg)
+            group.grid(row=0, column=column, sticky="w", padx=(0, 10))
+            label = editor.label(group, heading, size=11, bold=True, color=editor.colors.heading)
+            label.grid(row=0, column=0, sticky="w", padx=(0, 6))
+            field = ttk.Entry(group, name=CUTOFFS[column], width=5, textvariable=self.cutoffs[column])
+            field.grid(row=1, column=0, sticky="ew")
             field.bind("<Return>", lambda _: self.save())
-        self.save_button = ttk.Button(form, text="Save cutoffs", command=self.save)
-        self.save_button.grid(row=1, column=3, sticky="w", pady=(5, 16))
-        table = app.make(tk.Frame, body, bg=colors.strong, padx=1, pady=1)
-        table.pack(fill="x", pady=(6, 8))
-        table.columnconfigure(0, weight=1)
+            pairs.append((label, field))
+        self.save_button = ttk.Button(form, text="Save cutoffs", style="Use.Accent.TButton", command=self.save)
+        self.save_button.grid(row=0, column=3, sticky="s")
+
+        def fit(_):
+            if not form.winfo_exists() or not form.winfo_ismapped():
+                return
+            view = editor.viewport
+            # Use the symmetric page inset, independent of the form's requested width.
+            inset = form.winfo_rootx() - view.body.winfo_rootx()
+            available = view.canvas.winfo_width() - 2 * inset
+            needed = sum(label.winfo_reqwidth() + field.winfo_reqwidth() + 16 for label, field in pairs)
+            stacked = needed + self.save_button.winfo_reqwidth() > available
+            if pairs[0][1].grid_info()["row"] != int(stacked):
+                for _, field in pairs:
+                    field.grid_configure(row=int(stacked), column=int(not stacked))
+
+        form.bind("<Configure>", fit)
+        form.bind("<Map>", fit)
+        editor.viewport.canvas.bind("<Configure>", fit, add="+")
+
+    def build_table(self, body, saved):
+        editor = self.editor
+        app, c = editor.appearance, editor.colors
+        table = app.make(tk.Frame, body, bg=c.rule, padx=1, pady=1)
+        table.pack(fill="x")
         self.labels = []
-        for i, band in enumerate(BANDS):
-            bg = colors.row_background(i)
-            row = app.make(tk.Frame, table, bg=bg, padx=14, pady=7)
-            row.grid(row=i, column=0, sticky="ew", pady=(int(i > 0), 0))
-            row.columnconfigure(1, weight=1)
-            title = editor.label(row, BANDS[band], bg=bg, bold=True)
-            title.configure(width=9)
+        self.rows = {}
+        self.active_band = None
+
+        def add_row(bg, first=False):
+            row = app.make(tk.Frame, table, bg=bg, padx=14, pady=9)
+            row.pack(fill="x", pady=(0 if first else 1, 0))
+            for i, weight in enumerate((18, 34, 48)):
+                row.columnconfigure(i, weight=weight, uniform="bands")
+            return row
+
+        header = add_row(c.tint, first=True)
+        for column, heading in enumerate(("Band", "Bitrate", "Shader preset")):
+            label = editor.label(header, heading, bg=c.tint, color=c.tint_text, size=12, bold=True)
+            label.grid(row=0, column=column, sticky="w")
+        for band, name in BANDS.items():
+            row = add_row(c.bg)
+            title = editor.label(row, name, size=11, bold=True)
             title.grid(row=0, column=0, sticky="w")
-            label = editor.label(row, "", bg=bg)
-            label.grid(row=0, column=1, sticky="w", padx=(6, 18))
+            label = editor.label(row, "", size=11)
+            self.wrap(label)
+            label.grid(row=0, column=1, sticky="ew", padx=(0, 6))
             self.labels.append(label)
-            picker = ttk.Combobox(row, name=band, values=CHOICES, width=34, state="readonly")
+            self.rows[band] = (row, title, label)
+            picker = ttk.Combobox(row, name=band, values=CHOICES, width=14, font=app.typeface(11), state="readonly")
             picker.set(saved[band])
-            picker.grid(row=0, column=2, sticky="e")
+            picker.grid(row=0, column=2, sticky="ew")
             picker.bind("<<ComboboxSelected>>", lambda _, key=band: self.select(key))
             self.pickers[band] = picker
-        note("Shader choices save automatically. Changes apply to the next video. "
-             "Choose Off to remove processing or Keep Plezy setting to leave a range alone.")
-        editor.label(body, "Current playback", bold=True).pack(anchor="w", pady=(10, 0))
-        self.status = note("")
-        self.ranges()
+
+    def highlight(self, band):
+        if self.active_band == band:
+            return
+        app, c = self.editor.appearance, self.editor.colors
+        self.active_band = band
+        for key, (row, title, label) in self.rows.items():
+            active = key == band
+            bg, fg = (c.highlight, c.highlight_text) if active else (c.bg, c.text)
+            app.configure(row, bg=bg)
+            app.configure(title, bg=bg, fg=fg, text=BANDS[key] + (" ✓" if active else ""))
+            app.configure(label, bg=bg, fg=fg)
 
     def checkbox(self, parent, label):
         return ttk.Checkbutton(parent, text=label, style="App.TCheckbutton", variable=self.enabled,
@@ -100,7 +169,7 @@ class ShaderView:
     def ranges(self):
         rules = self.editor.store.auto_shaders
         lower, upper, gigas = (str(rules[k]).removesuffix(".0") for k in CUTOFFS)
-        for label, text in zip(self.labels, (f"Below {lower} Mbps", f"{lower} to {upper} Mbps, inclusive",
+        for label, text in zip(self.labels, (f"Below {lower} Mbps", f"{lower} to {upper} Mbps",
                                              f"Over {upper} through {gigas} Mbps", f"Above {gigas} Mbps")):
             label.configure(text=text)
 
@@ -145,12 +214,14 @@ class ShaderView:
         return False
 
     def refresh(self, live):
+        band = None
         if not self.enabled.get():
             text = "Auto Shaders is off."
         elif not live:
-            text = "Enable live switching below and restart Plezy to connect."
+            text = "Enable live switching and restart Plezy to connect."
         elif not self.editor.playing_video:
             text = "Waiting for playback."
         else:
-            text = self.editor.player.shaders.status
+            text, band = self.editor.shader_readout
+        self.highlight(band)
         self.status.configure(text=text)

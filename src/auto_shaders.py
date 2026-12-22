@@ -125,6 +125,7 @@ class AutoShaders:
     def __init__(self):
         self.original = self.applied = None
         self.applied_name = self.confirmed_name = None
+        self.band = None
         self.decided = False
         self.waiting_for_data = False
         self.status = "Waiting for playback."
@@ -183,6 +184,7 @@ class AutoShaders:
             self.status = "Waiting for file size and duration. Plezy’s shader stays in use."
             return
         band = band_for(rate, rules)
+        self.band = band
         choice = rules[band]
         summary = f"{rate:.2f} Mbps  ·  {BANDS[band]}  ·  {choice}"
         self.decided = True

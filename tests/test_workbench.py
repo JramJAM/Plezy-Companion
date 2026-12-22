@@ -46,8 +46,8 @@ class WorkbenchTests(unittest.TestCase):
         self.root.update()
         self.assertEqual(editor.row, 1)
         self.assertEqual(editor.active_index(), 0)
-        self.assertIn("●", tree.set("0", "name"))
-        self.assertNotIn("●", tree.set("1", "name"))
+        self.assertEqual(tree.set("0", "active"), "● Active")
+        self.assertEqual(tree.set("1", "active"), "")
         tree.focus_force()
         self.root.update()
         tree.event_generate("<Return>")
@@ -56,7 +56,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(tree.selection(), ("1",))
         self.assertNotIn("Second", editor.playback_status)
 
-    def test_toolbar_settings_persist_across_navigation_and_reload(self):
+    def test_sidebar_settings_persist_across_navigation_and_reload(self):
         editor = self.editor
         editor.open_page("Conf Control")
         editor.config.insert("end", "\n# draft")
@@ -70,26 +70,54 @@ class WorkbenchTests(unittest.TestCase):
             for control in (editor.connection, editor.reload_button, editor.live_button):
                 self.assertTrue(control.winfo_ismapped())
             self.assertIs(editor.viewport.body.pack_slaves()[-1], editor.pages[name].master)
-            self.assertEqual(editor.tab_marks[name]["bg"], editor.colors.sidebar_focus)
+            self.assertEqual(editor.tab_marks[name]["bg"], editor.colors.navigation_edge)
         self.assertTrue(editor.dirty())
         reopened = Store(self.prefs, self.journal, set)
         self.assertEqual(reopened.launch_options, dict.fromkeys(LAUNCH_OPTIONS, True))
 
-    def test_compact_toolbar_order_minimum_and_commands(self):
+    def test_sidebar_order_collapse_and_commands(self):
         e = self.editor
         self.assertEqual(self.root.minsize(), (550, 320))
+        self.assertFalse(e.sidebar.collapsed)
+        self.root.geometry("1350x720")
+        e.open_page("Conf Control")
+        self.root.update()
+        e.config.insert("end", "\n# draft")
+        initial = e.config.winfo_width()
+        side_width = e.sidebar.viewport.shell.winfo_width()
+        for collapsed in (False, True, False):
+            if collapsed != e.sidebar.collapsed:
+                e.sidebar.toggle.invoke()
+                self.root.update()
+            self.assertEqual(e.sidebar.collapsed, collapsed)
+            self.assertEqual(e.sidebar.toggle["text"], "Expand sidebar" if collapsed else "Collapse sidebar")
+            self.assertTrue(e.text().endswith("# draft"))
+            self.assertEqual(e.heading["text"], e.page)
+            self.assertEqual(e.config.winfo_width() - initial, side_width - e.sidebar.viewport.shell.winfo_width())
+            if collapsed:
+                self.assertGreater(e.config.winfo_width(), initial + 100)
+            for button in e.sidebar.buttons:
+                self.assertEqual(str(button["compound"]), "image" if collapsed else "left")
+                self.assertTrue(button["text"])
+                self.assertTrue(button["image"])
+                self.assertTrue(button.winfo_ismapped())
+            actions = (e.switcher_button, e.reload_button, e.launch_button, e.startup_button, e.live_button)
+            for previous, current in zip(actions, actions[1:]):
+                if current is e.launch_button and not collapsed:
+                    self.assertEqual(current.winfo_y(), previous.winfo_y())
+                    self.assertGreaterEqual(current.winfo_x(), previous.winfo_x() + previous.winfo_width())
+                else:
+                    self.assertGreaterEqual(current.winfo_y(), previous.winfo_y() + previous.winfo_height())
+            self.assertIs(e.reload_button.tk_focusNext(), e.startup_button)  # Launch is disabled in fixtures.
+            self.assertIs(e.startup_button.tk_focusNext(), e.live_button)
+        e.show(0)
         self.root.geometry("550x320")
         self.root.update()
         self.assertEqual(self.root.winfo_height(), 320)
-        self.assertIs(e.connection.master, e.launch_button.master)
-        self.assertEqual(e.connection["bg"], e.launch_button.master["bg"])
-        self.assertEqual(e.connection["fg"], e.colors.sidebar_text)
-        self.assertEqual(str(e.connection["font"]), str(e.appearance.typeface()))
-        actions = (e.reload_button, e.live_button, e.theme_button, e.mode_button)
-        for left, right in zip(actions, actions[1:]):
-            self.assertIs(left.master, right.master)
-            self.assertLessEqual(left.winfo_x() + left.winfo_width(), right.winfo_x())
-            self.assertIs(left.tk_focusNext(), right)
+        self.assertTrue(e.sidebar.viewport.vertical.winfo_ismapped())
+        e.live_button.focus_force()
+        self.root.update()
+        self.assertGreater(e.sidebar.viewport.canvas.yview()[0], 0)
         e.live_button.invoke()
         self.assertTrue(e.player.enabled(e.document["active"]))
         self.assertEqual(e.live_button["text"], "Disable live switching")
@@ -98,7 +126,32 @@ class WorkbenchTests(unittest.TestCase):
         e.error = "Fixture error"
         e.reload_button.invoke()
         self.assertFalse(e.error)
-        self.assertIn("Plezy is closed", e.connection["text"])
+        self.assertIn("Plezy is closed", e.playback_status)
+        self.assertIn("Plezy", e.connection["text"])
+
+    def test_rail_keeps_commands_and_focus_labels_through_theme_changes(self):
+        e = self.editor
+        e.sidebar.toggle.focus_force()
+        e.sidebar.toggle.invoke()
+        self.root.update()
+        for name, button in e.navigation.items():
+            button.focus_force()
+            self.root.update()
+            self.assertTrue(e.mode_hint.winfo_ismapped())
+            self.assertEqual(e.mode_hint["text"], name)
+            button.invoke()
+            self.assertEqual(e.page, name)
+        e.mode_button.invoke()
+        self.root.update()
+        self.assertTrue(e.sidebar.collapsed)
+        self.assertEqual(str(e.switcher_button["compound"]), "image")
+        e.switcher_button.invoke()
+        self.root.update()
+        self.assertTrue(e.switcher.window.winfo_ismapped())
+        e.sidebar.toggle.invoke()
+        self.root.update()
+        self.assertFalse(e.sidebar.collapsed)
+        self.assertEqual(str(e.switcher_button["compound"]), "left")
 
     def test_playback_confirmation_survives_pending_selection(self):
         e = self.editor
@@ -114,7 +167,7 @@ class WorkbenchTests(unittest.TestCase):
             e.live_task.result(timeout=3)
             e.poll_live()
             e.update_status()
-            self.assertEqual(e.connection["text"], "Sample series · First")
+            self.assertEqual(e.connection["text"], "Playback: Sample series | Preset: First")
             self.assertEqual(e.switcher.status["text"], "Sample series")
             e.use_saved_preset(1, automatic=True)
             e.live_task.result(timeout=3)
@@ -129,7 +182,7 @@ class WorkbenchTests(unittest.TestCase):
             self.assertIn("Second", e.connection["text"])
             self.assertNotIn("First", e.connection["text"])
 
-    def test_toolbar_and_switchers_track_confirmed_shader_across_polls(self):
+    def test_header_and_switchers_track_confirmed_shader_across_polls(self):
         e = self.editor
         self.root.after_cancel(e.tick_job)
         e.tick_job = None
@@ -137,6 +190,7 @@ class WorkbenchTests(unittest.TestCase):
         e.pids = {42}
         e.document["active"] = e.store.disk["active"] = e.player.decorate("contrast=5", True)
         e.store.save_auto_shaders({"enabled": True, "middle": "NVScaler", "high": "ArtCNN C4F16"})
+        e.shader_view.enabled.set(True)
         pipe = ShaderPipe()
         pipe.props["media-title"] = "Episode one"
         e.player.pipe = pipe
@@ -144,7 +198,8 @@ class WorkbenchTests(unittest.TestCase):
         sw = e.switcher
 
         def check(title, shader=""):
-            self.assertEqual(e.connection["text"], " · ".join(filter(None, (title, "First", shader))))
+            self.assertEqual(e.connection["text"], f"Playback: {title} | Preset: First"
+                             + (f" | Shader: {shader}" if shader else ""))
             for label in (sw.status, sw.compact_status):
                 self.assertEqual(label["text"], shader)
                 self.assertEqual(bool(label.winfo_manager()), bool(shader))
@@ -160,16 +215,23 @@ class WorkbenchTests(unittest.TestCase):
             e.live_task.result(timeout=3)
             refresh("Episode one")
             refresh("Episode one", "NVScaler")
+            e.open_page("Auto Shaders")
+            self.assertEqual(e.shader_view.active_band, "middle")
+            self.assertEqual(e.shader_view.rows["middle"][0]["bg"], e.colors.highlight)
             e.playing_show = ("series", "Sample series")
             e.update_status()
-            self.assertEqual(e.connection["text"], "Sample series · First · NVScaler")
+            self.assertEqual(e.connection["text"], "Playback: Sample series | Preset: First | Shader: NVScaler")
             self.assertEqual(sw.status["text"], "Sample series  ·  NVScaler")
             sw.set_compact(True)
             # Each refresh consumes the previous poll and starts the next one.
             pipe.props.update({"playlist/0/id": 2, "media-title": "Episode two", "file-size": 30000000})
             refresh("Episode one", "NVScaler")
+            self.assertEqual(e.shader_view.active_band, "middle")
             refresh("Episode two")
+            self.assertIsNone(e.shader_view.active_band)
             refresh("Episode two", "ArtCNN C4F16")
+            self.assertEqual(e.shader_view.active_band, "high")
+            self.assertEqual(e.shader_view.rows["middle"][0]["bg"], e.colors.bg)
             e.error = "Playback error"
             e.update_status()
             self.assertIn(e.error, e.connection["text"])
@@ -184,7 +246,9 @@ class WorkbenchTests(unittest.TestCase):
             refresh("Episode three")
             refresh("Episode three", "ArtCNN C4F16")
             e.store.save_auto_shaders({"enabled": False})
+            e.shader_view.enabled.set(False)
             e.update_status()
+            self.assertIsNone(e.shader_view.active_band)
             check("Episode three")
             e.poll_live()
             e.live_task.result(timeout=3)
@@ -210,7 +274,7 @@ class WorkbenchTests(unittest.TestCase):
             self.assertTrue(label["text"].endswith("…"))
             self.assertNotIn("Selected for Plezy", e.playback_status)
             self.assertIn("option-14", e.playback_status)
-            self.assertLessEqual(label.winfo_x() + label.winfo_width(), e.launch_button.winfo_x())
+            self.assertLessEqual(label.winfo_x() + label.winfo_width(), label.master.winfo_width())
         self.assertFalse(label.tk.getboolean(label["takefocus"]))
         self.assertEqual(str(label["cursor"]), "")
         self.assertEqual(int(label["highlightthickness"]), 0)
@@ -228,8 +292,8 @@ class WorkbenchTests(unittest.TestCase):
         self.root.update()
         self.assertEqual(label["text"], "First line Second line")
         self.assertEqual(e.playback_status, e.error)
-        self.assertEqual(label["bg"], e.colors.sidebar)
-        self.assertEqual(label["fg"], e.colors.sidebar_text)
+        self.assertEqual(label["bg"], e.colors.bg)
+        self.assertEqual(label["fg"], e.colors.text)
 
     def test_narrow_layout_keeps_draft_and_reverses_on_resize(self):
         editor = self.editor

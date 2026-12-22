@@ -97,7 +97,7 @@ class ThemeTests(unittest.TestCase):
             self.windows.return_value = self.system
             with self.subTest(scale=scale), self.running_editor() as editor:
                 root = editor.root
-                hint = next(w for w in editor.apply_button.master.winfo_children() if isinstance(w, tk.Label))
+                hint = next(w for w in editor.edit_pane.winfo_children() if isinstance(w, tk.Label) and int(w["wraplength"]))
                 changes = []
 
                 def guard_resize(event):
@@ -143,13 +143,14 @@ class ThemeTests(unittest.TestCase):
             editor.apply_appearance()
             root.update()
             self.assertGreater(tree.winfo_reqwidth(), initial)
+            self.assertTrue(editor.sidebar.collapsed)
             for page in editor.pages:
                 editor.open_page(page)
                 root.update()
                 self.assertGreaterEqual(view.body.winfo_width(), view.body.winfo_reqwidth(), page)
                 self.assertGreaterEqual(view.body.winfo_height(), view.body.winfo_reqheight(), page)
                 self.assertTrue(view.vertical.winfo_ismapped(), page)
-                self.assertTrue(view.horizontal.winfo_ismapped(), page)
+                self.assertEqual(view.horizontal.winfo_ismapped(), view.body.winfo_reqwidth() > view.canvas.winfo_width(), page)
 
             def check_focus(widget, canvas):
                 widget.event_generate("<FocusIn>")
@@ -164,7 +165,7 @@ class ThemeTests(unittest.TestCase):
             editor.open_page("Conf Control")
             root.update()
             check_focus(editor.apply_button, view.canvas)
-            check_focus(editor.navigation["Conf Control"], view.canvas)
+            check_focus(editor.navigation["Conf Control"], editor.sidebar.viewport.canvas)
             editor.select_theme(next(iter(editor.appearance.themes)))
             editor.add()
             root.update()
@@ -351,8 +352,8 @@ class ThemeTests(unittest.TestCase):
                 self.assertGreaterEqual(button.winfo_width(), size)
                 self.assertGreaterEqual(button.winfo_height(), size)
                 for image, ink, background in zip(button.icons[::2],
-                                                  (c.sidebar_text, c.sidebar_disabled, c.pressed_text, c.selected),
-                                                  (c.sidebar, c.sidebar, c.pressed, c.select)):
+                                                  (c.heading, c.disabled, c.pressed_text, c.selected),
+                                                  (c.bg, c.bg, c.pressed, c.select)):
                     self.assertEqual(image.get(int(size * .4), size // 2), channels(background))
                     self.assertEqual(image.get(0, 0), channels(background))
                     self.assertEqual(image.get(int(size * .225), int(size * .525)), channels(ink))
@@ -564,8 +565,8 @@ class ThemeTests(unittest.TestCase):
                         self.assertEqual(face.itemcget("edge", "fill"), r["surface"])
                         self.assertEqual(face.itemcget("title", "fill"), editor.colors.panel_text)
                         self.assertEqual(face.itemcget("description", "fill"), editor.colors.panel_muted)
-                    self.assertEqual(editor.connection["bg"], r["navigationBackground"])
-                    self.assertEqual(editor.connection["fg"], r["navigationText"])
+                    self.assertEqual(editor.connection["bg"], r["appBackground"])
+                    self.assertEqual(editor.connection["fg"], editor.colors.text)
                     self.assertEqual(style.lookup("Treeview", "background", ["selected"]), r["selectedBackground"])
                     self.assertEqual(style.lookup("Treeview", "bordercolor", ["focus"]), r["focusIndicator"])
                     self.assertEqual(style.lookup("Flat.TButton", "foreground"), r["navigationText"])
@@ -596,12 +597,12 @@ class ThemeTests(unittest.TestCase):
                 other = mode_mask(image.width(), sun=theme.dark)
                 x, y = next((x, y) for y, row in enumerate(expected) for x, alpha in enumerate(row)
                             if alpha == 16 and other[y][x] == 0)
-                self.assertEqual(image.get(x, y), channels(app.colors.sidebar_text))
+                self.assertEqual(image.get(x, y), channels(app.colors.heading))
                 button.event_generate("<ButtonPress-1>", x=5, y=5)
                 button.event_generate("<ButtonRelease-1>", x=5, y=5)
                 self.assertIsNone(app.theme_id)
                 self.assertIs(app.resources.dark, not theme.dark)
-                self.assertEqual(button.icons[0].get(x, y), channels(app.colors.sidebar))
+                self.assertEqual(button.icons[0].get(x, y), channels(app.colors.bg))
                 opposite = "dark" if target == "light" else "light"
                 self.assertEqual(button["text"], f"Switch to {opposite} mode")
                 self.assertEqual(app.dark_override, None if theme.dark != self.system.dark else not theme.dark)

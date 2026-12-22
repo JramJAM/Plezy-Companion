@@ -15,14 +15,18 @@ def wheel_steps(event):
 
 
 class Viewport:
-    def __init__(self, window, appearance, *, fit=False):
+    def __init__(self, window, appearance, *, fit=False, sidebar=False):
         self.window = window
         self.fit = fit
+        self.sidebar = sidebar
         self.pending = None
         self.focus = None
         self.layout = None
         self.shell = appearance.make(tk.Frame, window, bg=appearance.colors.bg)
-        self.shell.pack(fill="both", expand=True)
+        if sidebar:
+            self.shell.pack(side="left", fill="y")
+        else:
+            self.shell.pack(fill="both", expand=True)
         self.shell.columnconfigure(0, weight=1)
         self.shell.rowconfigure(0, weight=1)
         # Tk treats an initial 1x1 canvas as unmapped until a resize.
@@ -72,6 +76,10 @@ class Viewport:
         # A scrollbar on either axis can force the other one to appear.
         bar_x, bar_y = self.vertical.winfo_reqwidth(), self.horizontal.winfo_reqheight()
         down = height > available_y
+        if self.sidebar:
+            # Reserve just the navigation width, including a scrollbar only
+            # when the window is too short for all actions.
+            available_x = min(width + down * bar_x, max(1, self.window.winfo_width() - 32))
         across = width > available_x - down * bar_x
         down = height > available_y - across * bar_y
         across = width > available_x - down * bar_x
@@ -84,6 +92,8 @@ class Viewport:
             self.layout = layout
             if self.fit:
                 self.canvas.configure(width=view_x, height=view_y)
+            elif self.sidebar:
+                self.canvas.configure(width=view_x)
             if across:
                 self.horizontal.grid(row=1, column=0, sticky="ew")
             else:
@@ -123,6 +133,8 @@ class Viewport:
                self.body.winfo_height(), self.canvas.yview, self.canvas.yview_moveto)
 
     def on_wheel(self, event):
+        if not str(event.widget).startswith(str(self.shell) + "."):
+            return
         if isinstance(event.widget, (tk.Listbox, tk.Text, tk.Scale, ttk.Combobox, ttk.Treeview)):
             return  # Preserve widgets' own wheel handling.
         steps = wheel_steps(event)

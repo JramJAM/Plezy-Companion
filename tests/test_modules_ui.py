@@ -76,13 +76,14 @@ class ModuleTests(unittest.TestCase):
         editor = self.editor
         movie = Playback("a" * 64, "token")
         self.open_video(movie)
-        self.click(editor.subtitle_position.buttons[1])
+        self.click(editor.subtitle_position.faces[1])
         scale = editor.subtitle_size
         x, y = scale.coords()
         target, _ = scale.coords(135)
-        scale.event_generate("<ButtonPress-1>", x=x, y=y)
-        scale.event_generate("<B1-Motion>", x=target, y=y)
-        scale.event_generate("<ButtonRelease-1>", x=target, y=y)
+        track, = scale.winfo_children()
+        track.event_generate("<ButtonPress-1>", x=x - track.winfo_x(), y=y)
+        track.event_generate("<B1-Motion>", x=target - track.winfo_x(), y=y)
+        track.event_generate("<ButtonRelease-1>", x=target - track.winfo_x(), y=y)
         self.root.update()
         settings = {"position": "center", "size": 135}
         self.assertEqual(editor.subtitle_controls(), settings)
@@ -331,19 +332,13 @@ class ModuleTests(unittest.TestCase):
         self.root.deiconify()
         self.root.update()
         tabs = list(editor.navigation.values())
-        nav = tabs[0].master
-        divider, = nav.grid_slaves(row=0, column=1)
-        self.assertEqual(divider.winfo_width(), 1)
-        self.assertEqual(divider["bg"], editor.colors.detail)
-        gap = tabs[-1].grid_info()["column"] - 1
-        self.assertEqual(nav.grid_columnconfigure(gap, "weight"), 1)
-        self.assertGreater(tabs[-1].winfo_x() - tabs[-2].winfo_x() - tabs[-2].winfo_width(), 0)
-        row = [tabs[0], divider, *tabs[1:], editor.reload_button]
-        for left, right in zip(row, row[1:]):
-            self.assertLessEqual(left.winfo_x() + left.winfo_width(), right.winfo_x())
+        for top, bottom in zip(tabs, tabs[1:]):
+            self.assertLessEqual(top.winfo_y() + top.winfo_height(), bottom.winfo_y())
+        toggle = editor.sidebar.toggle
+        self.assertGreaterEqual(toggle.winfo_x(), tabs[0].winfo_x() + tabs[0].winfo_width())
         group = home.children["module_list"]
-        heading = next(w for w in home.winfo_children() if isinstance(w, tk.Label))
-        self.assertLess(heading.winfo_y() + heading.winfo_height(), group.winfo_y())
+        self.assertEqual(editor.heading["text"], "Select Module")
+        self.assertLess(editor.heading.winfo_rooty() + editor.heading.winfo_height(), group.winfo_rooty())
         buttons = group.winfo_children()
         self.assertEqual([button["text"] for button in buttons], modules)
         for index, button in enumerate(buttons):
@@ -467,6 +462,8 @@ class ModuleTests(unittest.TestCase):
         editor.navigation["Screenshot Sorter"].invoke()
         view = editor.organizer
         self.assertIsNone(view.watch)
+        self.assertTrue(view.browse_button.instate(["!disabled"]))
+        self.assertTrue(view.open_button.instate(["disabled"]))
         source = self.store.journal.parent.resolve()
         dest = source / "Organized"
         dest.mkdir()

@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Shared layout and navigation for the Companion workbench."""
+from functools import lru_cache
 from math import hypot
 import tkinter as tk
 from tkinter import ttk
 
 from appearance import blend, contrast
 from desktop import WINDOWS
+from viewport import Viewport
 
 
 MODULES = {
@@ -23,43 +25,61 @@ def split_page(page, editor, left, right):
     panes = []
     for column, weight in ((0, left), (2, right)):
         page.columnconfigure(column, weight=weight, uniform="panes")
-        pane = editor.appearance.make(tk.Frame, page, bg=editor.colors.panel, padx=18, pady=16)
+        pane = editor.appearance.make(tk.Frame, page, bg=editor.colors.bg)
         pane.grid(row=0, column=column, sticky="nsew")
         panes.append(pane)
-    editor.appearance.make(tk.Frame, page, bg=editor.colors.detail, width=1).grid(row=0, column=1, sticky="ns")
+    editor.appearance.make(tk.Frame, page, bg=editor.colors.rule, width=1).grid(
+        row=0, column=1, sticky="ns", padx=16)
     return panes
 
 
 def configure_styles(app):
     style = ttk.Style(app.root)
     c = app.colors
-    # Preserve the focus element and keyboard bindings without a raised button rim.
-    for name, bg, fg, focus in (("Flat.TButton", c.sidebar, c.sidebar_text, c.sidebar_focus),
-                                ("Pane.TButton", c.panel, c.caption, c.focus)):
-        style.configure(name, background=bg, foreground=fg, bordercolor=bg, lightcolor=bg,
-                        darkcolor=bg, focuscolor=focus, padding=(10, 6), width=0)
-        style.map(name, bordercolor=[("focus", focus), ("active", focus)],
-                  foreground=[("disabled", c.sidebar_disabled if bg is c.sidebar else c.panel_disabled),
-                              ("pressed", c.pressed_text), ("active", c.selected)],
-                  background=[("disabled", bg), ("pressed", c.pressed), ("active", c.select)])
-    style.configure("Appearance.Flat.TButton", padding=(5, 5), anchor="center")
-    style.configure("Pane.TButton", anchor="w", font=app.typeface(11))
-    selected = c.accent if contrast(c.accent, c.sidebar) >= 4.5 else c.sidebar_focus
-    style.configure("Tab.Flat.TButton", padding=(7 if WINDOWS else 3, 6), font=app.typeface())
-    style.configure("Current.Tab.Flat.TButton", foreground=selected, font=app.typeface(bold=True))
-    style.configure("Presets.Treeview", background=c.panel, fieldbackground=c.panel,
-                    foreground=c.caption, font=app.typeface(11), borderwidth=0,
-                    rowheight=app.typeface(11).metrics("linespace") + 16)
-    style.map("Presets.Treeview", bordercolor=[("focus", c.focus), ("!focus", c.panel)],
-              lightcolor=[("focus", c.focus), ("!focus", c.panel)])
+    for name, bg, fg, focus, border in (
+        ("Flat.TButton", c.navigation, c.sidebar_text, c.navigation_edge, c.navigation),
+        ("Current.Tab.Flat.TButton", c.highlight, c.highlight_text, c.navigation_edge, c.highlight),
+        ("Action.Flat.TButton", c.navigation, c.sidebar_text, c.navigation_edge, c.navigation_edge),
+        ("Pane.TButton", c.bg, c.text, c.focus, c.input_border),
+        ("Appearance.Flat.TButton", c.bg, c.text, c.focus, c.bg),
+    ):
+        disabled = c.sidebar_disabled if bg is c.navigation else c.panel_disabled
+        style.configure(name, background=bg, foreground=fg, bordercolor=border, lightcolor=bg,
+                        darkcolor=bg, focuscolor=focus, padding=(6, 5), width=0)
+        style.map(name, bordercolor=[("disabled", disabled), ("focus", focus), ("active", focus)],
+                  foreground=[("disabled", disabled), ("pressed", c.pressed_text), ("active", c.selected)],
+                  background=[("disabled", bg), ("pressed", c.pressed), ("active", c.select)],
+                  focuscolor=[("pressed", c.pressed_text), ("active", c.selected)])
+    style.configure("Pane.TButton", anchor="w", padding=(12, 5), font=app.typeface(10))
+    style.configure("Action.Flat.TButton", padding=(4, 5), font=app.typeface(10))
+    style.configure("Toggle.Action.Flat.TButton", padding=2)
+    style.configure("Tab.Flat.TButton", anchor="w", padding=(14, 10), font=app.typeface(12))
+    style.configure("Current.Tab.Flat.TButton", padding=(14, 10), anchor="w", font=app.typeface(12, bold=True))
+    style.configure("Presets.Treeview", background=c.bg, fieldbackground=c.bg,
+                    foreground=c.text, font=app.typeface(), borderwidth=0,
+                    rowheight=app.typeface().metrics("linespace") + 16)
+    style.map("Presets.Treeview", bordercolor=[("focus", c.focus), ("!focus", c.bg)],
+              lightcolor=[("focus", c.focus), ("!focus", c.bg)],
+              background=[("selected", c.highlight)], foreground=[("selected", c.highlight_text)])
+    style.configure("Save.TButton", padding=(9, 7), width=0, background=c.bg, foreground=c.text,
+                    lightcolor=c.bg, darkcolor=c.bg, bordercolor=c.input_border, font=app.typeface(11))
+    style.configure("Watch.Accent.TButton", font=app.typeface(14, bold=True))
+    # Retain the native checkbox bindings, focus and accessible name. The
+    # large Clam indicator otherwise looks like a close action when selected.
+    style.layout("Heading.App.TCheckbutton", [
+        ("Checkbutton.focus", {"sticky": "nswe", "children": [("Checkbutton.label", {"sticky": "nswe"})]})
+    ])
+    style.configure("Heading.App.TCheckbutton", font=app.typeface(15, bold=True), foreground=c.heading)
+    style.configure("Use.Accent.TButton", padding=(10, 7), width=0, font=app.typeface(11, bold=True))
+    style.configure("Deband.App.TCheckbutton", font=app.typeface(11, bold=True), foreground=c.heading)
 
 
 def fit_readout(editor):
-    """Fit the single status line without widening the toolbar or losing the full message."""
+    """Fit the single status line without widening the header or losing the full message."""
     label = editor.connection
-    font = editor.appearance.typeface()
-    # The viewport can be narrower than the horizontally scrollable toolbar.
-    width = min(label.winfo_width(), editor.viewport.canvas.winfo_width() - 16)
+    font = editor.appearance.typeface(12)
+    # The viewport can be narrower than the horizontally scrollable header.
+    width = min(label.winfo_width(), editor.viewport.canvas.winfo_width() - 2 * editor.margin)
     available = max(0, width - label.icons.width() - 10)
     text = " ".join(editor.playback_status.split())
     if font.measure(text) > available:
@@ -74,70 +94,174 @@ def fit_readout(editor):
     label.configure(text=text)
 
 
-def build_toolbar(editor, options):
+class Sidebar:
+    """Use the same focusable buttons and commands at both widths."""
+
+    def __init__(self, editor, options):
+        self.editor = editor
+        self.collapsed = self.manual_collapse = self.narrow = False
+        app, c = editor.appearance, editor.colors
+        self.viewport = Viewport(editor.root, app, sidebar=True)
+        nav = self.viewport.body
+        app.configure(nav, bg=c.navigation)
+        nav.columnconfigure(1, weight=1)
+        editor.navigation = {}
+        editor.tab_marks = {}
+        names = ("Select Module", *MODULES, "Per-Show Settings")
+        for row, name in enumerate(names):
+            button = ttk.Button(nav, text=name, style="Tab.Flat.TButton", takefocus=True,
+                                command=lambda name=name: editor.open_page(name))
+            editor.navigation[name] = button
+            icon(button, app, "home" if not row else name, navigation=True)
+            editor.tab_marks[name] = app.make(tk.Frame, nav, width=6, bg=c.navigation)
+            if not row:
+                self.toggle = ttk.Button(nav, style="Toggle.Action.Flat.TButton", takefocus=True,
+                                         compound="image", command=self.toggle_width)
+                icon(self.toggle, app, "collapse", navigation=True)
+
+        nav.rowconfigure(len(names) + 1, weight=1)
+        actions = self.actions = app.make(tk.Frame, nav, bg=c.navigation)
+        actions.grid(row=len(names) + 2, column=0, columnspan=3, sticky="ew")
+        actions.columnconfigure(0, weight=1)
+        actions.columnconfigure(1, weight=1)
+        app.make(tk.Frame, actions, height=1, bg=c.rule).grid(row=0, column=0, columnspan=2, sticky="ew", pady=8)
+
+        def action(text, symbol, command, row, column=0, span=2):
+            button = ttk.Button(actions, text=text, style="Action.Flat.TButton", command=command)
+            button.grid(row=row, column=column, columnspan=span, sticky="ew", padx=3, pady=4)
+            icon(button, app, symbol, navigation=True)
+            return button
+
+        editor.switcher_button = action("Floating switcher", "switcher", editor.open_switcher, 1)
+        editor.reload_button = action("Reload", "reload", editor.reload, 2, 0, 1)
+        editor.launch_button = action("Launch Plezy", "play", editor.open_plezy, 2, 1, 1)
+        editor.startup_button = action("Startup options  ▾", "power", editor.open_startup, 4)
+        editor.live_button = action("Enable live switching", "live", editor.toggle_live, 5)
+        editor.live_button.grid_configure(pady=(10, 4), ipady=2)
+        self.buttons = (*editor.navigation.values(), editor.switcher_button, editor.reload_button,
+                        editor.launch_button, editor.startup_button, editor.live_button)
+        for button in (*self.buttons, self.toggle):
+            for event in ("<Enter>", "<FocusIn>", "<Leave>", "<FocusOut>"):
+                button.bind(event, self.hint)
+        self.layout()
+        app.root.bind("<<AppearanceChanged>>", self.layout, add="+")
+        app.root.bind("<Configure>", self.resize, add="+")
+        startup_menu(editor, options)
+
+    def hint(self, event):
+        e = self.editor
+        e.mode_hint.place_forget()
+        if event.type in (tk.EventType.Leave, tk.EventType.FocusOut):
+            return
+        if self.collapsed or event.widget is self.toggle:
+            button = event.widget
+            x = self.viewport.shell.winfo_width() + 4
+            y = button.winfo_rooty() - e.root.winfo_rooty() + button.winfo_height() // 2
+            y = min(max(20, y), e.root.winfo_height() - 20)
+            e.mode_hint.configure(text=button["text"], wraplength=0)
+            e.mode_hint.place(x=x, y=y, anchor="w")
+            e.mode_hint.lift()
+
+    def resize(self, event):
+        if event.widget is self.editor.root and self.narrow != (event.width < self.breakpoint):
+            self.layout()
+
+    def toggle_width(self):
+        self.manual_collapse = self.collapsed = not self.collapsed
+        self.editor.mode_hint.place_forget()
+        self.layout()
+        self.viewport.home()
+        self.editor.viewport.home()
+
+    def layout(self, event=None):
+        e = self.editor
+        font = e.appearance.typeface(12, bold=True)
+        reserve = max(font.measure(n) for n in e.navigation) + font.metrics("linespace") + 66
+        # Large text can otherwise consume the entire minimum-size window.
+        # Restore a temporarily folded sidebar when room returns.
+        self.breakpoint = reserve + 240
+        width = e.root.winfo_width()
+        narrow = 1 < width < self.breakpoint
+        if narrow != self.narrow:
+            self.narrow = narrow
+            self.collapsed = narrow or self.manual_collapse
+        compact = self.collapsed
+        for button in self.buttons:
+            button.configure(compound="image" if compact else "left")
+        self.toggle.configure(text="Expand sidebar" if compact else "Collapse sidebar")
+        self.toggle.state(["selected" if compact else "!selected"])
+        self.toggle.grid(row=0, column=0 if compact else 2, columnspan=3 if compact else 1,
+                         padx=0 if compact else (0, 10), pady=(14, 0))
+        for row, (name, button) in enumerate(e.navigation.items()):
+            top = (14, 0) if not row and not compact else 0
+            button.grid(row=row + compact, column=1, columnspan=2 if row or compact else 1, sticky="nsew", pady=top)
+            e.tab_marks[name].grid(row=row + compact, column=0, sticky="ns", pady=top)
+        self.actions.grid_configure(padx=4 if compact else 15, pady=(0, 16))
+        e.reload_button.grid_configure(columnspan=2 if compact else 1)
+        e.launch_button.grid_configure(row=3 if compact else 2, column=0 if compact else 1,
+                                      columnspan=2 if compact else 1)
+        self.viewport.body.columnconfigure(1, minsize=0 if compact else reserve - self.toggle.winfo_reqwidth() - 10)
+        self.viewport.schedule()
+
+
+def build_header(editor):
     app, c = editor.appearance, editor.colors
-    body = editor.viewport.body
-    nav = app.make(tk.Frame, body, bg=c.sidebar, padx=6, pady=2)
-    nav.pack(fill="x")
-    app.make(tk.Frame, nav, width=1, bg=c.detail).grid(row=0, column=1, sticky="ns", padx=5, pady=6)
-    gap = len(MODULES) + 2
-    nav.columnconfigure(gap, weight=1, minsize=12)
-    editor.navigation = {}
-    editor.tab_marks = {}
-    # Reserve a divider after Home and flexible space before Per-Show Settings.
-    tabs = [(0, "Select Module"), *enumerate(MODULES, start=2), (gap + 1, "Per-Show Settings")]
-    for column, name in tabs:
-        button = ttk.Button(nav, text=name, style="Flat.TButton", command=lambda name=name: editor.open_page(name))
-        button.grid(row=0, column=column, sticky="nsew", ipady=2)
-        editor.navigation[name] = button
-        mark = app.make(tk.Frame, nav, height=3, bg=c.sidebar)
-        mark.grid(row=1, column=column, sticky="ew", padx=4)
-        editor.tab_marks[name] = mark
-    actions = gap + 2
-    editor.reload_button = ttk.Button(nav, text="Reload", style="Flat.TButton", command=editor.reload)
-    editor.reload_button.grid(row=0, column=actions)
-    editor.live_button = ttk.Button(nav, style="Flat.TButton", command=editor.toggle_live)
-    editor.live_button.grid(row=0, column=actions + 1)
-    editor.theme_button = ttk.Button(nav, name="themes", text="Color themes", compound="image", takefocus=True,
+    bar = app.make(tk.Frame, editor.viewport.body, bg=c.bg)
+    bar.pack(fill="x", padx=editor.margin, pady=(18, 20))
+    bar.columnconfigure(0, weight=1)
+    editor.heading = editor.label(bar, "", size=30, bold=True, color=c.heading)
+    editor.heading.grid(row=0, column=0, sticky="w")
+    editor.theme_button = ttk.Button(bar, name="themes", text="Color themes", compound="image", takefocus=True,
                                      style="Appearance.Flat.TButton", command=editor.open_themes)
-    editor.theme_button.grid(row=0, column=actions + 2, padx=(5, 6))
-    icon(editor.navigation["Select Module"], app, "home", navigation=True)
+    editor.theme_button.grid(row=0, column=1, padx=(0, 6))
     appearance_button(editor.theme_button, app, palette_mask)
-    editor.mode_button = ttk.Button(nav, name="switch_mode", style="Appearance.Flat.TButton", compound="image",
+    editor.mode_button = ttk.Button(bar, name="switch_mode", style="Appearance.Flat.TButton", compound="image",
                                     command=editor.toggle_mode)
     appearance_button(editor.mode_button, app, lambda size: mode_mask(size, not app.resources.dark))
-    editor.mode_button.grid(row=0, column=actions + 3)
-    for column in (actions + 2, actions + 3):
-        nav.columnconfigure(column, uniform="appearance")
-    editor.mode_button.grid_configure(padx=(0, 11))
+    editor.mode_button.grid(row=0, column=2)
     for event in ("<Enter>", "<FocusIn>", "<Leave>", "<FocusOut>"):
         editor.mode_button.bind(event, editor.describe_mode)
         editor.theme_button.bind(event, editor.describe_mode)
 
-    app.make(tk.Frame, body, height=1, bg=c.detail).pack(fill="x")
-    bar = app.make(tk.Frame, body, bg=c.sidebar, padx=6, pady=1)
-    bar.pack(fill="x")
-    bar.columnconfigure(0, weight=1)
     editor.playback_status = ""
-    editor.connection = label = editor.label(bar, "", bg=c.sidebar, color=c.sidebar_text)
+    editor.connection = label = editor.label(bar, "", size=12)
     label.configure(width=1, takefocus=False, highlightthickness=0)
-    icon(label, app, "monitor", navigation=True)
-    label.grid(row=0, column=0, sticky="ew", padx=10)
+    icon(label, app, "monitor")
+    label.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(10, 18))
+    app.make(tk.Frame, bar, height=1, bg=c.rule).grid(row=2, column=0, columnspan=3, sticky="ew")
     label.bind("<Configure>", lambda _: fit_readout(editor))
-    editor.viewport.canvas.bind("<Configure>", lambda _: fit_readout(editor), add="+")
-    editor.root.bind("<<AppearanceChanged>>", lambda _: fit_readout(editor), add="+")
+
+    def details(event):
+        tip = editor.mode_hint
+        tip.place_forget()
+        if event.type == tk.EventType.Enter and label["text"].endswith("…"):
+            x = label.winfo_rootx() - editor.root.winfo_rootx()
+            y = label.winfo_rooty() - editor.root.winfo_rooty() + label.winfo_height() + 3
+            tip.configure(text=editor.playback_status, justify="left",
+                          wraplength=max(160, editor.root.winfo_width() - max(0, x) - 40))
+            tip.place(x=max(0, x), y=y)
+            tip.lift()
+
+    label.bind("<Enter>", details)
+    label.bind("<Leave>", details)
+
+    def resize(event=None):
+        width = editor.viewport.canvas.winfo_width() - 2 * editor.margin
+        size = 30 if width > 32 * app.typeface().metrics("linespace") else 18
+        editor.heading.configure(font=app.typeface(size, bold=True), wraplength=max(170, width - 110))
+        fit_readout(editor)
+
+    editor.viewport.canvas.bind("<Configure>", resize, add="+")
+    editor.root.bind("<<AppearanceChanged>>", resize, add="+")
     editor.mode_hint = editor.label(editor.root, "", bg=c.panel, color=c.panel_text)
     editor.mode_hint.configure(padx=8, pady=4, relief="solid", borderwidth=1)
     editor.update_mode_button()
-    switcher = ttk.Button(bar, text="Floating switcher", style="Flat.TButton", command=editor.open_switcher)
-    editor.launch_button = ttk.Button(bar, style="Flat.TButton", text="Launch Plezy", command=editor.open_plezy)
-    startup = ttk.Button(bar, text="Startup options  ▾", style="Flat.TButton", command=editor.open_startup)
+
+
+def startup_menu(editor, options):
+    app, c = editor.appearance, editor.colors
+    startup = editor.startup_button
     startup.bind("<Down>", editor.open_startup)
-    for index, button in enumerate((switcher, editor.launch_button, startup)):
-        app.make(tk.Frame, bar, width=1, bg=c.detail).grid(row=0, column=2 * index + 1, sticky="ns", pady=6)
-        button.grid(row=0, column=2 * index + 2)
-    app.make(tk.Frame, body, height=1, bg=c.detail).pack(fill="x")
-    editor.startup_button = startup
     editor.startup_menu = app.make(tk.Menu, startup, tearoff=False, font=app.typeface(),
                                    background=c.panel, foreground=c.caption, selectcolor=c.panel_accent,
                                    activebackground=c.select, activeforeground=c.selected, borderwidth=1, relief="solid")
@@ -179,13 +303,12 @@ def build_home(editor, page):
 
 
 class ModuleCards:
-    """Size the home grid to the visible viewport, even when the toolbar scrolls."""
+    """Size the home grid to the visible viewport, even when the header scrolls."""
 
     def __init__(self, editor, page):
         self.app = app = editor.appearance
         self.viewport = editor.viewport.canvas
-        self.heading = editor.label(page, "Select Module", size=16, bold=True)
-        self.heading.pack(anchor="w")
+        self.margin = editor.margin
         self.group = app.make(tk.Frame, page, name="module_list", bg=app.colors.bg)
         self.group.pack(anchor="w")
         self.cards = []
@@ -240,9 +363,8 @@ class ModuleCards:
         unit = self.app.typeface().metrics("linespace")
         title = self.app.typeface(13, bold=True)
         gap = round(unit * .7)
-        margin = min(round(unit * 1.8), self.width // 30)
-        self.heading.pack_configure(padx=margin, pady=(margin, unit))
-        width = max(1, self.width - 2 * margin)
+        margin = self.margin
+        width = max(9 * unit, self.width - 2 * margin)
         # Keep the longest title intact before switching to a single column.
         minimum = max(title.measure(name) for name in MODULES) + 5 * unit
         columns = 2 if width >= 2 * minimum + gap else 1
@@ -257,7 +379,6 @@ class ModuleCards:
             self.outline(face)
         rows = len(self.cards) // columns
         self.group.configure(width=width, height=rows * height + (rows - 1) * gap)
-        self.group.pack_configure(padx=margin, pady=(0, margin))
 
     def draw(self, face, width, unit, title):
         app, c = self.app, self.app.colors
@@ -276,7 +397,7 @@ class ModuleCards:
         text_height = face.bbox("description")[3]
         face.move("all", 0, -text_height // 2)
         ink = c.panel_accent if contrast(c.panel_accent, c.panel) >= 3 else c.panel_text
-        module_icon(face, name, size, ink, c.panel, app.typeface(9 if compact else 13, bold=True), pad, -size // 2)
+        module_icon(face, name, size, ink, c.panel, pad, -size // 2)
         r = unit // 3
         face.create_line(right - r, -r, right, 0, right - r, r, fill=c.panel_text, width=max(2, unit / 9))
         face.addtag_all("content")
@@ -292,27 +413,17 @@ def rounded(canvas, x, y, right, bottom, radius, **options):
         x, bottom - r, x, bottom - r, x, y + r, x, y + r, x, y, smooth=True, **options)
 
 
-def module_icon(canvas, name, size, ink, bg, font, left=0, top=0):
-    """Draw the same pictogram on the home screen and in a theme preview."""
-    stroke = max(1, size / 22)
-    if name == "Conf Control":
-        for x, y in ((16, 12), (33, 24), (21, 36)):
-            canvas.create_line(4, y, 44, y, width=stroke, fill=ink, tags="module_icon")
-            canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=bg, outline=ink, width=stroke, tags="module_icon")
-    elif name == "Subtitle Control":
-        canvas.create_rectangle(3, 9, 45, 39, width=stroke, outline=ink, tags="module_icon")
-        canvas.create_text(24, 24, text="CC", font=font, fill=ink, tags="module_icon")
-    elif name == "Screenshot Sorter":
-        canvas.create_rectangle(3, 7, 45, 41, width=stroke, outline=ink, tags="module_icon")
-        canvas.create_oval(29, 13, 36, 20, width=stroke, outline=ink, tags="module_icon")
-        canvas.create_line(4, 34, 16, 20, 28, 33, 35, 26, 44, 35, width=stroke, fill=ink, tags="module_icon")
-    else:
-        canvas.create_polygon(3, 16, 24, 6, 45, 16, 24, 26, fill="", outline=ink, width=stroke, tags="module_icon")
-        for y in (24, 32):
-            canvas.create_line(3, y, 24, y + 10, 45, y, fill=ink, width=stroke, tags="module_icon")
-    canvas.scale("module_icon", 0, 0, size / 48, size / 48)
-    canvas.move("module_icon", left, top)
-    canvas.dtag("module_icon")
+def module_icon(canvas, name, size, ink, bg, left, top):
+    """Share icon geometry between navigation, home and the theme picker."""
+    scale = size / 16
+    stroke = max(1, scale)
+    for path in PATHS[name]:
+        points = [n * scale + (left if i % 2 == 0 else top) for i, n in enumerate(path)]
+        canvas.create_line(*points, fill=ink, width=stroke, joinstyle="round", capstyle="round")
+    for x, y, r in RINGS.get(name, ()):
+        canvas.create_oval(left + (x - r) * scale, top + (y - r) * scale,
+                           left + (x + r) * scale, top + (y + r) * scale,
+                           fill=bg, outline=ink, width=stroke)
 
 
 def appearance_button(button, app, mask_for):
@@ -324,16 +435,15 @@ def appearance_button(button, app, mask_for):
 
     def refresh(event=None):
         c = app.colors
-        size = max(19, round(app.typeface().metrics("linespace") * 19 / 17))
+        size = max(19, round(app.typeface().metrics("linespace") * 1.5))
         mask = mask_for(size)
 
         def render(ink, background):
-            shades = [blend(background, ink, i / 16) for i in range(17)]
             image = tk.PhotoImage(master=button, width=size, height=size)
-            image.put(" ".join("{" + " ".join(shades[i] for i in row) + "}" for row in mask))
+            put_mask(image, mask, ink, background)
             return image
 
-        button.icons = (render(c.sidebar_text, c.sidebar), "disabled", render(c.sidebar_disabled, c.sidebar),
+        button.icons = (render(c.heading, c.bg), "disabled", render(c.disabled, c.bg),
                         "pressed", render(c.pressed_text, c.pressed), "active", render(c.selected, c.select))
         button.configure(image=button.icons)
 
@@ -386,39 +496,114 @@ def palette_mask(size):
 PATHS = {
     "home": ((1, 8, 8, 1, 15, 8), (3, 6, 3, 14, 6, 14, 6, 10, 10, 10, 10, 14, 13, 14, 13, 6)),
     "monitor": ((1, 2, 15, 2, 15, 11, 1, 11, 1, 2), (8, 11, 8, 14), (5, 14, 11, 14)),
-    "file": ((3, 1, 9, 1, 13, 5, 13, 15, 3, 15, 3, 1), (9, 1, 9, 5, 13, 5)),
+    "check": ((3, 8, 7, 12, 13, 5),),
     "copy": ((6, 1, 14, 1, 14, 11, 6, 11, 6, 1), (3, 5, 2, 5, 2, 15, 10, 15, 10, 14)),
     "star": ((8, 1, 10, 6, 15, 6, 11, 9, 12, 14, 8, 11, 4, 14, 5, 9, 1, 6, 6, 6, 8, 1),),
     "delete": ((2, 4, 14, 4), (4, 4, 5, 14, 11, 14, 12, 4), (6, 4, 6, 1, 10, 1, 10, 4), (8, 7, 8, 11)),
+    "Auto Shaders": ((1, 3, 9, 3), (12, 3, 15, 3), (1, 8, 4, 8), (7, 8, 15, 8), (1, 13, 7, 13), (10, 13, 15, 13)),
+    "Conf Control": ((6, 1, 10, 1, 10, 3, 12, 4, 14, 3, 15, 6, 13, 7, 13, 9, 15, 10,
+                      14, 13, 12, 12, 10, 13, 10, 15, 6, 15, 6, 13, 4, 12, 2, 13, 1, 10,
+                      3, 9, 3, 7, 1, 6, 2, 3, 4, 4, 6, 3, 6, 1),),
+    "Screenshot Sorter": ((2, 2, 14, 2, 15, 3, 15, 13, 14, 14, 2, 14, 1, 13, 1, 3, 2, 2),
+                          (3, 12, 5, 10, 7, 11, 11, 7, 15, 11)),
+    "Subtitle Control": ((2, 2, 14, 2, 15, 3, 15, 11, 14, 12, 7, 12, 4, 15, 4, 12, 2, 12, 1, 11, 1, 3, 2, 2),),
+    "Per-Show Settings": ((1, 2, 15, 2), (1, 8, 3, 8), (6, 8, 15, 8), (1, 13, 10, 13), (13, 13, 15, 13)),
+    "collapse": ((10, 4, 6, 8, 10, 12),),
+    "expand": ((6, 4, 10, 8, 6, 12),),
+    "switcher": ((6, 5, 6, 1, 15, 1, 15, 10, 11, 10), (1, 5, 11, 5, 11, 15, 1, 15, 1, 5)),
+    "reload": ((12, 4, 9, 2, 5, 2, 2, 5, 2, 10, 5, 14, 10, 14, 14, 10), (12, 1, 12, 5, 8, 5)),
+    "play": ((3, 1, 14, 8, 3, 15, 3, 1),),
+    "power": ((8, 1, 8, 7), (4, 3, 2, 6, 2, 10, 4, 13, 8, 15, 12, 13, 14, 10, 14, 6, 12, 3)),
+    "live": ((1, 5, 14, 5, 10, 1), (15, 11, 2, 11, 6, 15)),
+    "plus": ((8, 1, 8, 15), (1, 8, 15, 8)),
 }
+
+RINGS = {
+    "Auto Shaders": ((10.5, 3, 1.5), (5.5, 8, 1.5), (8.5, 13, 1.5)),
+    "Per-Show Settings": ((4.5, 8, 1.5), (11.5, 13, 1.5)),
+    "Conf Control": ((8, 8, 2.4),),
+    "Screenshot Sorter": ((5, 6, 1.2),),
+}
+
+
+@lru_cache(maxsize=64)
+def line_mask(name, size):
+    """Rasterize strokes once per size, independently of the active theme."""
+    scale = size / 16
+    rows = [[0] * size for _ in range(size)]
+    radius = max(.7, .68 * scale)
+    pad = int(radius) + 2
+    for path in PATHS[name]:
+        points = [(x * scale, y * scale) for x, y in zip(path[::2], path[1::2])]
+        for (a, b), (x, y) in zip(points, points[1:]):
+            dx, dy = x - a, y - b
+            length = dx * dx + dy * dy
+            for j in range(max(0, int(min(b, y)) - pad), min(size, int(max(b, y)) + pad)):
+                for i in range(max(0, int(min(a, x)) - pad), min(size, int(max(a, x)) + pad)):
+                    u, v = i + .5 - a, j + .5 - b
+                    t = max(0, min(1, (u * dx + v * dy) / length))
+                    rows[j][i] = max(rows[j][i], radius + .5 - hypot(u - t * dx, v - t * dy))
+    for x, y, r in RINGS.get(name, ()):
+        for j, row in enumerate(rows):
+            for i, value in enumerate(row):
+                distance = abs(hypot(i + .5 - x * scale, j + .5 - y * scale) - r * scale)
+                row[i] = max(value, radius + .5 - distance)
+    return [[round(min(1, v) * 16) for v in row] for row in rows]
+
+
+def check_indicator(widget, app):
+    def refresh(event=None):
+        c = app.colors
+        size = app.typeface(14).metrics("linespace")
+        empty = tk.PhotoImage(master=widget, width=size + 8, height=size)
+        empty.put(c.input_border, to=(0, 0, size, size))
+        empty.put(c.input, to=(2, 2, size - 2, size - 2))
+        checked = tk.PhotoImage(master=widget, width=size + 8, height=size)
+        put_mask(checked, line_mask("check", size), c.selected, c.select)
+        widget.icons = (empty, "selected", checked)
+        widget.configure(image=widget.icons, compound="left")
+
+    app.root.bind("<<AppearanceChanged>>", refresh, add="+")
+    refresh()
+
+
+def put_mask(image, mask, ink, background):
+    shades = [blend(background, ink, i / 16) for i in range(17)]
+    image.put(" ".join("{" + " ".join(shades[i] for i in row) + "}" for row in mask))
 
 
 def icon(widget, app, name, navigation=False):
     def refresh(event=None):
         c = app.colors
-        scale = app.typeface().metrics("linespace") / 16
-        size = round(16 * scale)
-        stroke = max(1, round(scale))
+        unit = app.typeface().metrics("linespace")
+        large = name in MODULES or name in ("home", "Per-Show Settings", "monitor")
+        size = round(unit * 1.2) if large else unit
 
-        def render(ink):
-            image = tk.PhotoImage(master=widget, width=size + 6, height=size + stroke)
-            for path in PATHS[name]:
-                points = [(round(x * scale), round(y * scale)) for x, y in zip(path[::2], path[1::2])]
-                for (x, y), (end_x, end_y) in zip(points, points[1:]):
-                    steps = max(abs(end_x - x), abs(end_y - y), 1)
-                    for i in range(steps + 1):
-                        a = x + round(i * (end_x - x) / steps)
-                        b = y + round(i * (end_y - y) / steps)
-                        image.put(ink, to=(a, b, a + stroke, b + stroke))
+        def render(ink, bg, symbol=name):
+            gap = (12 if large else 6) if symbol not in ("collapse", "expand") else 0
+            image = tk.PhotoImage(master=widget, width=size + gap, height=size)
+            put_mask(image, line_mask(symbol, size), ink, bg)
             return image
 
-        normal = render(c.sidebar_text if navigation else c.caption)
+        ink = c.navigation_edge if navigation else c.heading
+        bg = c.navigation if navigation else c.bg
+        if contrast(ink, bg) < 3:
+            ink = c.sidebar_text if navigation else c.text
+        normal = render(ink, bg)
         if isinstance(widget, ttk.Button):
-            widget.icons = (normal, "disabled", render(c.panel_disabled), "pressed", render(c.pressed_text),
-                            "active", render(c.selected))
+            disabled = c.sidebar_disabled if navigation else c.panel_disabled
+            states = []
+            if name == "collapse":
+                states = ["selected pressed", render(c.pressed_text, c.pressed, "expand"),
+                          "selected active", render(c.selected, c.select, "expand"),
+                          "selected", render(ink, bg, "expand")]
+            widget.icons = (normal, *states, "disabled", render(disabled, bg), "pressed", render(c.pressed_text, c.pressed),
+                            "active", render(c.selected, c.select), "selected", render(c.highlight_text, c.highlight))
         else:
             widget.icons = normal
-        widget.configure(image=widget.icons, compound="left")
+        widget.configure(image=widget.icons)
 
+    if not navigation:
+        widget.configure(compound="left")
     app.root.bind("<<AppearanceChanged>>", refresh, add="+")
     refresh()
