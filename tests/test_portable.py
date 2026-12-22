@@ -18,6 +18,8 @@ class PortableTests(unittest.TestCase):
     def test_stage_each_platform(self):
         def read_tree(command, *args):
             if command == "ls-tree":
+                if "--name-only" in args:
+                    return "\n".join(p.relative_to(ROOT).as_posix() for p in (ROOT / args[-1]).iterdir()).encode()
                 return args[-1].encode() if (ROOT / args[-1]).is_file() else b""
             return (ROOT / args[-1].split(":", 1)[1]).read_bytes()
 
@@ -45,6 +47,9 @@ class PortableTests(unittest.TestCase):
                 self.assertEqual(list(folder.rglob("modern-color-schemes.json")), [])
                 self.assertIn("`app/README.md`", (app / "README.md").read_text(encoding="utf-8"))
                 self.assertEqual((app / "README.md").read_bytes(), (ROOT / "README.md").read_bytes())
-                self.assertFalse((app / "docs/screenshots/themes.png").exists())
+                images = app / "docs/screenshots"
+                self.assertEqual({p.name for p in images.iterdir()},
+                                 {p.name for p in (ROOT / "docs/screenshots").iterdir()})
+                self.assertTrue((images / "auto-shaders.png").is_file())
                 with self.assertRaises(FileExistsError):
                     portable.stage(files, Path(tmp))

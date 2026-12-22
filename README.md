@@ -2,7 +2,7 @@
 
 ## Overview
 
-JAM Plezy Companion helps you adjust the picture and subtitles while you watch in [Plezy](https://github.com/edde746/plezy). You can compare two settings on the same paused scene, keep larger captions for one series or have Companion move new screenshots into a folder for each show.
+JAM Plezy Companion helps you adjust the picture and subtitles while you watch in [Plezy](https://github.com/edde746/plezy). Choose a shader automatically for each video, compare two picture presets on a paused scene, keep larger captions for one series or sort new screenshots by show.
 
 Plezy plays the video. Companion runs alongside it on Windows or Linux. If you’re new here, [check the requirements](#system-requirements) and [install both apps](#installation) first.
 
@@ -10,18 +10,43 @@ Plezy plays the video. Companion runs alongside it on Windows or Linux. If you�
 
 1. Open Plezy once, then close it so it can save its settings.
 2. In the extracted **JAM Plezy Companion** folder, double-click **JAM Plezy Companion.cmd** on Windows. On Linux, run `"./JAM Plezy Companion.sh"` in a terminal in that folder. If asked, choose the Plezy installation you use.
-3. Look at the bottom right of **Select Module**. Choose **Enable live switching** so Companion can make changes while you watch. If the button says **Disable live switching**, live switching is already on.
+3. On the top toolbar, choose **Enable live switching** so Companion can make changes while you watch. If the button says **Disable live switching**, live switching is already on.
 4. Choose **Launch Plezy** on the toolbar and play a video. If Plezy is still open, a restart interrupts playback. On Linux, confirm the restart and close Plezy yourself within a minute. Companion reopens it.
 
-![Select Module with Launch Plezy on the toolbar and Enable live switching at the bottom right](docs/screenshots/modules.png)
+![Select Module with four cards and Enable live switching at the top right](docs/screenshots/select-module.png)
 
-When you see **Preset active in playback**, pause on a line of dialogue and try [larger subtitles](#move-or-enlarge-subtitles). You can also [compare picture settings](#compare-two-presets-on-the-same-scene) or [sort screenshots](#sort-new-screenshots-by-show). Use the tabs at the top to switch tasks.
+Open a card with a click, or press **Tab** to reach it and **Enter** or **Space** to open it. The cards resize with the window. Use the tabs to switch tasks, or return to **Select Module** at the top left.
+
+During playback, the line below the tabs shows the video or show when available, the active picture preset and any shader Companion has confirmed applying. For example, **Northern Skies · Smooth skies · NVScaler** means the video is Northern Skies, the preset is Smooth skies and the shader is NVScaler. Widen the window if the line ends in an ellipsis.
 
 **When you finish, close Plezy first.** Companion holds preset edits while Plezy is open. Wait for **Presets are saved to Plezy** before closing Companion. If you closed Companion first, reopen it with Plezy closed to finish saving.
 
-The pictures use sample settings and simulated playback. The main window is shown on Linux and the floating switcher on Windows.
+The pictures show the Windows app in dark mode with sample settings and simulated playback. Linux has the same modules, with different shortcut options.
 
 ## How to Use
+
+### Choose shaders automatically
+
+A shader changes how Plezy processes the picture. **Auto Shaders** can pick one of Plezy’s built-in shaders for each video. It starts **off**, and all four ranges start at **Keep Plezy setting**.
+
+1. [Enable live switching](#getting-started). In Plezy, go to **Settings → Video Playback → Remember Player Changes → Shader Preset** and choose **Don’t save** so a remembered choice won’t compete with Companion. Alternatively, close Plezy and choose **Set Plezy to Don’t save** in Companion’s **Auto Shaders** module. That button changes only this preference. Enabling Auto Shaders alone leaves it unchanged.
+2. Pick a shader for each range you want to change. **Keep Plezy setting** leaves that range alone. **Off** removes shader processing for that range. The choices save automatically.
+3. To change the ranges, enter three positive numbers in increasing order and choose **Save cutoffs**. The same ranges apply to all videos.
+4. Check **Enable Auto Shaders**. You can also use **Auto Shaders** in either switcher layout. All three checkboxes control the same saved setting.
+5. Play a video and check **Current playback**. In the example, the average is 15.90 Mbps, so the Medium choice applies.
+
+![Auto Shaders with four ranges and NVScaler applied to a 15.90 Mbps video](docs/screenshots/auto-shaders.png)
+
+| Range | Default average bitrate |
+| --- | --- |
+| Low | Below 10 Mbps |
+| Medium | 10 through 20 Mbps, including both limits |
+| High | Above 20 and up to 30 Mbps |
+| Gigas | Above 30 Mbps |
+
+Companion calculates the average from the file size and duration. It chooses once per playback, including each autoplay episode or replay. Editing a range or shader affects the next video. If you pick a different shader in Plezy during playback, Companion leaves that choice in place for the rest of the video.
+
+Plezy’s in-player selector can still show **Off** or a different preset while the effect is active. Check the Companion toolbar or switcher for the confirmed shader name. If you disable Auto Shaders, Companion tries to restore the previous shader for that video unless you changed it yourself.
 
 ### Move or enlarge subtitles
 
@@ -30,7 +55,7 @@ The pictures use sample settings and simulated playback. The main window is show
 3. Choose **Bottom**, **Middle** or **Top**. Drag **Dialogue size** to **135%** to try larger text. The slider goes from 50% to 250%.
 4. Check **Scope** on the right. If the button at the bottom matches what you want, select it.
 
-![Subtitle Control with Middle and 135% selected and Apply to this video ready](docs/screenshots/subtitles.png)
+![Subtitle Control with Middle and 135% selected and Apply to this video ready](docs/screenshots/subtitle-control.png)
 
 In this example, **Apply to this video** saves the change for one movie. The button changes according to what Companion can identify.
 
@@ -54,9 +79,9 @@ A **preset** saves several picture settings under one name. If you see stripes i
 3. Check **Deband**. Leave the number fields empty to use the player’s defaults. Watch the matching lines change in **mpv.conf**, the player’s settings editor.
 4. Choose **Use preset** to save and switch to **Smooth skies**. Double-click **Original picture** to switch back.
 
-![Conf Control with Quiet evening open for editing and a dot beside Smooth skies](docs/screenshots/presets.png)
+![Conf Control with Quiet evening open for editing and a dot beside Smooth skies](docs/screenshots/conf-control.png)
 
-A single click opens a preset for editing. Here, **Quiet evening** is highlighted, but the dot beside **Smooth skies** and the **Selected for Plezy** label show which preset is active.
+A single click opens a preset for editing. Here, **Quiet evening** is highlighted, but the dot beside **Smooth skies** and the playback line above the editor show which preset is active.
 
 - **Save preset** (**Ctrl+S**) saves your edits. Saving the active preset updates the picture settings too. **Use preset** (**Ctrl+Enter**) saves and selects it.
 - **+ New preset** starts with a blank editor. Enter one `option=value` per line. Start a comment with `#`. Press **Ctrl+Z** to undo an edit or **Ctrl+Tab** to leave the editor.
@@ -72,13 +97,13 @@ During an episode, switching presets can [save a choice for the series](#remembe
 2. Under **A/B Toggle**, choose two different saved presets. For the example above, set **A** to **Original picture** and **B** to **Smooth skies**.
 3. Read the current preset at the top. Select **Switch to A** or **Switch to B** to see the other version. Repeat as often as you like.
 
-![Floating switcher with Smooth skies active as B and Switch to A ready](docs/screenshots/switcher.png)
+![Floating switcher with Smooth skies active as B and Switch to A ready](docs/screenshots/floating-switcher.png)
 
 To put a preset one click away, select it in **Conf Control** and choose **Add favorite**. You can keep up to six favorites. The check mark shows which one is active.
 
-Choose **Compact mode** to keep the favorites, comparison button and both override switches on screen. Choose **Full switcher** to change the pair or adjust **Opacity**.
+Choose **Compact mode** to keep the favorites, comparison button, both override switches and **Auto Shaders** on screen. Choose **Full switcher** to change the pair or adjust **Opacity**.
 
-![Compact switcher with Smooth skies checked and separate picture and subtitle overrides](docs/screenshots/compact.png)
+![Compact switcher with Smooth skies selected and Auto Shaders enabled](docs/screenshots/compact-switcher.png)
 
 #### Switch from the keyboard
 
@@ -93,13 +118,13 @@ You can also create a custom shortcut in your Linux desktop’s keyboard setting
 
 ### Remember settings for a series
 
-Open **Per-Show Settings** and search for a show. Companion builds the list from episode information Plezy keeps on this computer.
+Open **Per-Show Settings** at the top right and search for a show. Companion builds the list from episode information Plezy keeps on this computer.
 
 1. Select the show on the left.
 2. Choose a **Preset** on the right and select **Save preset**.
 3. Choose a subtitle position and **Dialogue size**, then select **Save subtitles**. Check the two saved columns beside the show’s name.
 
-![Per-Show Settings showing Garden Club saved with Smooth skies and Middle at 135%](docs/screenshots/shows.png)
+![Per-Show Settings showing Garden Club saved with Smooth skies and Middle at 135%](docs/screenshots/per-show.png)
 
 Here, the next recognized episode of **Garden Club** uses **Smooth skies** with subtitles in the middle at **135%**. Choose **Clear preset** or **Clear subtitles** to remove just one choice.
 
@@ -116,7 +141,7 @@ Use **Default Preset** in **Conf Control** to choose a fallback when a video has
 3. Select **Start watching** to save your choice. Wait for **Watching** and the detected **Plezy screenshot folder**.
 4. Take a screenshot in Plezy and keep the video open until the moved count increases. Choose **Open Folder** in Companion to find the picture.
 
-![Screenshot Sorter before setup with an empty destination and Watching is off](docs/screenshots/sorter.png)
+![Screenshot Sorter before setup with an empty destination and Watching is off](docs/screenshots/screenshot-sorter.png)
 
 Companion follows changes to Plezy’s screenshot folder. It moves only new JPEG, PNG or WebP files that Plezy confirms it saved. If Companion can’t identify the show, check **Unsorted**. Shows with the same name can share a folder. If a filename is already in use, Companion adds a number to keep both pictures.
 
@@ -127,9 +152,15 @@ Companion follows changes to Plezy’s screenshot folder. It moves only new JPEG
 
 Open **Startup options** to launch Plezy when Companion opens. You can also have Companion open the floating switcher, minimize the main window or start sorting screenshots when it detects Plezy. Choose each option separately.
 
-Use the **sun or moon** at the top right to switch between light and dark. The icon shows the current mode. For a different color scheme, select the **palette** beside it. The published version offers **System Default** and 22 built-in themes.
+Use the **sun or moon** at the top right to switch between light and dark. The icon shows the current mode. Choose the **palette** beside it to open **Color themes**. A new profile starts with **System Default**, which follows your desktop. High contrast takes priority.
 
-Select a theme to apply and save it immediately. Choose **Done** or press **Esc** to close **Color themes**. Choose **System Default** to follow your desktop again. High contrast takes priority.
+1. Choose **Add/Remove Themes → Add from JSON…**. Select one or more version 2 theme or collection files. If an ID already exists, you can replace the saved theme or add only new themes.
+2. Choose **Back** to preview the colors. Select a card to apply and save the theme immediately. Choose **Done** or press **Esc** to close the window.
+3. To remove a theme, open **Add/Remove Themes**, select its row and choose **Remove Selected**. Removing the active theme restores **System Default**.
+
+![Manage themes after importing a collection, with Add from JSON and Remove Selected controls](docs/screenshots/manage-themes.png)
+
+Companion keeps a local copy. Moving the JSON file won’t affect your colors, and removing a theme from Companion leaves the original file alone.
 
 ## System Requirements
 
@@ -171,9 +202,9 @@ On both systems, keep the launcher beside the **app** folder. Open `app/README.m
 
 1. Check the [latest upgrade notes](https://github.com/JramJAM/Plezy-Companion/releases/latest). On Linux, remove any desktop shortcuts that point to the old launcher.
 2. Close Plezy. Wait for **Presets are saved to Plezy**, then close Companion.
-3. Back up both [settings folders](#where-to-find-your-settings) privately. If you replaced the bundled theme file, save your copy of `modern-color-schemes.json` separately.
+3. Back up both [settings folders](#where-to-find-your-settings) privately. If you want to keep the previous theme collection, save `app/modern-color-schemes.json` from the old folder before removing it. The collection is no longer bundled.
 4. Extract the new download into a **fresh folder**. Use the same account on the same computer. On Linux, repeat setup and recreate your shortcuts.
-5. Check your presets, favorites and series choices in the new copy before removing the old folder.
+5. Check your presets, favorites and series choices. To restore a previous color scheme, [import the saved collection](#choose-what-opens-and-how-it-looks) and select the theme again. Keep the old folder until you’ve verified the new copy.
 
 ## Troubleshooting
 
@@ -193,6 +224,10 @@ JAM_PLEZY_EXECUTABLE="/full/path/to/plezy" "./JAM Plezy Companion.sh"
 - **Preset partially applied** lists settings that didn’t take effect. Reopen the video to retry. Use Plezy’s own controls for HDR. On Linux, Plezy also manages video output and display colors.
 - For subtitles, select a visible track in Plezy and check **Scope**. Drag the divider for more room or focus it and press **End** to restore the compact width.
 - If a saved choice seems to be missing, check both override switches. Plezy may have incomplete episode information. Playing a different file or using a different server can also make a movie appear new.
+
+### A shader doesn’t appear
+
+Open **Auto Shaders** and read **Current playback**. If the file size or duration is missing, Companion waits and leaves Plezy’s shader in place. NVScaler is skipped for HDR video. If the selected shader is unavailable, check that Plezy is installed with its shader files. Check the [shader settings](#choose-shaders-automatically) and start a new playback to try again.
 
 ### A screenshot is missing or watching paused
 

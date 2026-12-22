@@ -59,7 +59,9 @@ def collect(tree, linux=False):
 
     manual = read("README.md")
     images = re.findall(r"!\[[^]]*\]\(([^)]+)\)", manual.decode("utf-8"))
-    if not images or set(images) != set(SCREENSHOTS) - {"docs/screenshots/themes.png"}:
+    # The guard also retains exact fingerprints for images from earlier releases.
+    present = set(git("ls-tree", "-r", "--name-only", tree, "docs/screenshots").decode().splitlines())
+    if not images or set(images) != present or not present.issubset(SCREENSHOTS):
         raise ValueError("The manual and reviewed screenshot list differ.")
     launcher = NAME + ".sh" if linux else LAUNCHER
     # Older reviewed trees use App for both source and distribution.
@@ -113,8 +115,8 @@ def build(revision, destination, linux=False, unpacked=False):
         return stage(files, destination)
     buffer = linux_archive(files) if linux else windows_archive(files)
     destination.mkdir(parents=True, exist_ok=True)
-    suffix = "-Linux.tar.gz" if linux else ".zip"
-    path = destination / f"{NAME}-{date.today():%Y%m%d}{suffix}"
+    platform, suffix = ("Linux", ".tar.gz") if linux else ("Windows", ".zip")
+    path = destination / f"{NAME}-{platform}-{date.today():%Y%m%d}{suffix}"
     with path.open("xb") as out:
         out.write(buffer.getvalue())
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
