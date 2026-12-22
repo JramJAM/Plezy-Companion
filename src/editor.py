@@ -1178,10 +1178,6 @@ class Editor:
             self.playback_status = message
             workbench.fit_readout(self)
 
-    def show_status(self, _event=None):
-        messagebox.showinfo("Playback status", self.playback_status, parent=self.root)
-        return "break"
-
     def update_status(self):
         if self.page == "Per-Show Settings":
             self.show_library.refresh()

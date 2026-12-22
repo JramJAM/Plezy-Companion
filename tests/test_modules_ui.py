@@ -247,7 +247,9 @@ class ModuleTests(unittest.TestCase):
         self.assertTrue(any("in-player shader selector" in label and "different preset or Off" in label
                             for label in labels))
         self.assertTrue(any("Remember Player Changes" in label and "Shader Preset" in label for label in labels))
-        self.assertEqual([x.get() for x in view.cutoffs], ["10", "20", "40"])
+        self.assertFalse(view.enabled.get())
+        self.assertEqual([x.get() for x in view.cutoffs], ["10", "20", "30"])
+        self.assertEqual([picker.get() for picker in view.pickers.values()], ["Keep Plezy setting"] * 4)
         for band, shader in zip(view.pickers, ("Anime4K Fast A", "NVScaler", "Off", "ArtCNN C4F16")):
             view.pickers[band].set(shader)
             view.pickers[band].event_generate("<<ComboboxSelected>>")

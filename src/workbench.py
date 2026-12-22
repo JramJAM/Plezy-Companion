@@ -108,15 +108,12 @@ def build_toolbar(editor, options):
     bar.columnconfigure(0, weight=1)
     editor.playback_status = ""
     editor.connection = label = editor.label(bar, "", bg=c.sidebar, color=c.sidebar_text)
-    label.configure(width=1, takefocus=True, cursor="hand2", highlightthickness=1,
-                    highlightbackground=c.sidebar, highlightcolor=c.sidebar_focus)
+    label.configure(width=1, takefocus=False, highlightthickness=0)
     icon(label, app, "monitor", navigation=True)
     label.grid(row=0, column=0, sticky="ew", padx=10)
     label.bind("<Configure>", lambda _: fit_readout(editor))
     editor.viewport.canvas.bind("<Configure>", lambda _: fit_readout(editor), add="+")
     editor.root.bind("<<AppearanceChanged>>", lambda _: fit_readout(editor), add="+")
-    for event in ("<Return>", "<space>", "<Button-1>"):
-        label.bind(event, editor.show_status)
     editor.mode_hint = editor.label(editor.root, "", bg=c.panel, color=c.panel_text)
     editor.mode_hint.configure(padx=8, pady=4, relief="solid", borderwidth=1)
     editor.update_mode_button()

@@ -11,7 +11,7 @@ KEEP = "Keep Plezy setting"
 # Retain the original three keys for existing profiles.
 BANDS = {"low": "Low", "middle": "Medium", "high": "High", "gigas": "Gigas"}
 CUTOFFS = ("lower", "upper", "gigas_cutoff")
-DEFAULTS = dict(enabled=False, lower=10, upper=20, gigas_cutoff=40, low=KEEP, middle=KEEP, high=KEEP, gigas=KEEP)
+DEFAULTS = dict(enabled=False, lower=10, upper=20, gigas_cutoff=30, low=KEEP, middle=KEEP, high=KEEP, gigas=KEEP)
 OPTION = "glsl-shaders"
 LOCAL = "file-local-options/" + OPTION
 
@@ -49,7 +49,8 @@ def expanded_rules(rules):
     result = rules.copy()
     if "gigas_cutoff" not in result and positive(result.get("upper")):
         upper = result["upper"]
-        result["gigas_cutoff"] = 40 if upper < 40 else upper * 2
+        cutoff = DEFAULTS["gigas_cutoff"]
+        result["gigas_cutoff"] = cutoff if upper < cutoff else upper * 2
         if result["gigas_cutoff"] == math.inf:
             result["gigas_cutoff"] = int(upper) * 2
     result.setdefault("gigas", result.get("high"))

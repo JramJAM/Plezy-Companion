@@ -38,8 +38,19 @@ class PreferenceTests(unittest.TestCase):
         store.stage(store.current, dict(store.current, active="fixture=1"), "")
         return store
 
+    def test_saved_four_band_settings_keep_previous_cutoff(self):
+        original = dict(enabled=True, low="Off", middle="NVScaler", high="ArtCNN C4F16",
+                        gigas="Anime4K HQ B", lower=10, upper=20, gigas_cutoff=40)
+        raw = json_bytes({"auto_shaders": original})
+        self.journal.write_bytes(raw)
+        store = self.load()
+        self.assertEqual(store.auto_shaders, original)
+        self.assertEqual(self.journal.read_bytes(), raw)
+        store.save_auto_shaders({"enabled": False})
+        self.assertEqual(self.load().auto_shaders, dict(original, enabled=False))
+
     def test_gigas_inherits_high_until_independently_saved(self):
-        for upper, cutoff in ((20, 40), (40, 80), (65.5, 131)):
+        for upper, cutoff in ((20, 30), (30, 60), (40, 80), (65.5, 131)):
             original = dict(enabled=True, low="Off", middle="NVScaler", high="ArtCNN C4F16", lower=8, upper=upper)
             raw = json_bytes({"auto_shaders": original})
             self.journal.write_bytes(raw)

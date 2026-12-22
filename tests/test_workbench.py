@@ -127,7 +127,7 @@ class WorkbenchTests(unittest.TestCase):
             self.assertIn("Second", e.connection["text"])
             self.assertNotIn("First", e.connection["text"])
 
-    def test_single_line_status_has_full_mouse_and_keyboard_details(self):
+    def test_single_line_status_stays_passive_and_updates(self):
         e = self.editor
         self.root.after_cancel(e.tick_job)
         e.tick_job = None
@@ -148,14 +148,17 @@ class WorkbenchTests(unittest.TestCase):
             self.assertNotIn("Selected for Plezy", e.playback_status)
             self.assertIn("option-14", e.playback_status)
             self.assertLessEqual(label.winfo_x() + label.winfo_width(), e.launch_button.winfo_x())
+        self.assertFalse(label.tk.getboolean(label["takefocus"]))
+        self.assertEqual(str(label["cursor"]), "")
+        self.assertEqual(int(label["highlightthickness"]), 0)
         with patch("editor.messagebox.showinfo") as details:
             label.focus_force()
             self.root.update()
             for event in ("<Return>", "<space>", "<Button-1>"):
+                self.assertFalse(label.bind(event))
                 label.event_generate(event)
                 self.root.update()
-                details.assert_called_once_with("Playback status", e.playback_status, parent=self.root)
-                details.reset_mock()
+            details.assert_not_called()
         e.error = "First line\nSecond line"
         e.playing_show = None
         e.update_status()

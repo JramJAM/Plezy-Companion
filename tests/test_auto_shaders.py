@@ -60,7 +60,7 @@ class ShaderTests(unittest.TestCase):
     def test_average_boundaries_autoplay_and_replay(self):
         for entry, size, choice in ((1, 12499999, "NVScaler"), (2, 12500000, "Off"),
                                     (3, 25000000, "Off"), (4, 25000001, "ArtCNN C4F32"),
-                                    (5, 50000000, "ArtCNN C4F32"), (6, 50000001, "Anime4K HQ A")):
+                                    (5, 37500000, "ArtCNN C4F32"), (6, 37500001, "Anime4K HQ A")):
             self.pipe.props.update({"playlist/0/id": entry, "file-size": size, OPTION: ["previous.glsl"]})
             self.poll(2)
             self.assertEqual(self.pipe.writes[-1], list(PRESETS[choice]))
