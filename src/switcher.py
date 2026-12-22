@@ -211,7 +211,7 @@ class FloatingSwitcher:
         self.shortcut_note.grid(sticky="ew", pady=(2, 0))
 
         self.rule(container, pady=(6, 4))
-        self.overrides(container)
+        self.shader_toggle = self.overrides(container)
         self.rule(container, pady=(4, 6))
         footer = self.appearance.make(tk.Frame, container, bg=self.colors.bg)
         footer.grid(sticky="ew")
@@ -261,8 +261,16 @@ class FloatingSwitcher:
         self.appearance.make(tk.Frame, parent, height=1, bg=self.colors.detail).grid(sticky="ew", pady=pady)
 
     def overrides(self, parent):
-        self.editor.preset_override_checkbox(parent, "Preset Global Override").grid(sticky="w", pady=2)
-        self.editor.global_override_checkbox(parent, "Subtitle Global Override").grid(sticky="w", pady=2)
+        group = self.appearance.make(tk.Frame, parent, bg=self.colors.bg)
+        group.grid(sticky="ew")
+        group.columnconfigure(0, weight=1)
+        preset = self.editor.preset_override_checkbox(group, "Preset Global Override")
+        subtitles = self.editor.global_override_checkbox(group, "Subtitle Global Override")
+        preset.grid(row=0, column=0, sticky="w", pady=2)
+        subtitles.grid(row=1, column=0, sticky="w", pady=2)
+        toggle = self.editor.shader_view.checkbox(group, "Auto Shaders")
+        toggle.grid(row=0, column=1, rowspan=2, padx=(8, 0))
+        return toggle
 
     def readout(self, parent, width, compact=False):
         area = self.appearance.make(tk.Frame, parent, bg=self.colors.bg)
@@ -295,7 +303,7 @@ class FloatingSwitcher:
         self.compact_buttons = {}
         self.compact_compare = ttk.Button(self.compact, style="Accent.TButton", command=self.editor.toggle_comparison)
         self.compact_compare.grid(sticky="ew", pady=(4, 5))
-        self.overrides(self.compact)
+        self.compact_shader_toggle = self.overrides(self.compact)
 
     def show_layout(self, compact):
         visible, hidden = (self.compact, self.full) if compact else (self.full, self.compact)

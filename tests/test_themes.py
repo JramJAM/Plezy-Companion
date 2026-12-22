@@ -733,13 +733,13 @@ class ThemeTests(unittest.TestCase):
             for compact in (False, True):
                 switcher.set_compact(compact)
                 root.update()
-                panel = switcher.compact if compact else switcher.full
+                toggle = switcher.compact_shader_toggle if compact else switcher.shader_toggle
                 with patch.object(editor.store, "_save_local", side_effect=OSError("fixture")):
-                    for control in panel.winfo_children():
-                        if isinstance(control, ttk.Checkbutton) and "Override" in control["text"]:
+                    for control in toggle.master.winfo_children():
+                        if isinstance(control, ttk.Checkbutton):
                             root.after(150, dismiss)
                             control.invoke()
-            self.assertEqual(owners, [str(switcher.window)] * 4)
+            self.assertEqual(owners, [str(switcher.window)] * 6)
             switcher.set_compact(False)
             switcher.open_key_recorder()
             recorder = switcher.key_recorder.window

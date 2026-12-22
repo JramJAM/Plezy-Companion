@@ -8,7 +8,7 @@ from tkinter import filedialog, ttk
 from appearance import Colors, contrast, desktop_style
 import theme_dialogs as dialogs
 from theme_library import read_import, load_themes
-from workbench import PATHS, module_icon
+from workbench import MODULES, PATHS, module_icon
 from viewport import AutoScrollbar, wheel_steps
 from desktop import WINDOWS, bind_close, work_area
 
@@ -46,7 +46,7 @@ def preview(canvas, app, theme, left, top, right):
     if small.measure(preset) <= available:
         canvas.create_text(right - pad, y, text=preset, fill=c.sidebar_text, font=small, anchor="e")
 
-    for i, name in enumerate(("Conf Control", "Subtitle Control", "Screenshot Sorter", "Auto Shaders")):
+    for i, name in enumerate(MODULES):
         edge = top + (i + 1) * height
         y = edge + height // 2
         bg = c.row_background(i)
@@ -54,7 +54,7 @@ def preview(canvas, app, theme, left, top, right):
         canvas.create_line(left, edge, right, edge, fill=c.border)
         size = round(unit * 1.55)
         ink = c.panel_accent if contrast(c.panel_accent, bg) >= 3 else c.panel_text
-        module_icon(canvas, i, size, ink, bg, app.typeface(6, bold=True), left + pad, y - size // 2)
+        module_icon(canvas, name, size, ink, bg, app.typeface(6, bold=True), left + pad, y - size // 2)
         x = left + 2 * pad + size
         canvas.create_text(x, y, text=name, fill=c.panel_text, font=title, anchor="w")
         start = right - 4 * pad - small.measure("Open")

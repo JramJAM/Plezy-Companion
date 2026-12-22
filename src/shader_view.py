@@ -23,8 +23,7 @@ class ShaderView:
         header = app.make(tk.Frame, body, bg=colors.bg)
         header.pack(fill="x")
         editor.label(header, "Auto Shaders", size=21, bold=True).pack(side="left")
-        self.toggle = ttk.Checkbutton(header, text="Enable Auto Shaders", style="App.TCheckbutton",
-                                      variable=self.enabled, command=self.switch)
+        self.toggle = self.checkbox(header, "Enable Auto Shaders")
         self.toggle.pack(side="left", padx=24)
 
         def note(text):
@@ -81,6 +80,10 @@ class ShaderView:
         self.status = note("")
         self.ranges()
 
+    def checkbox(self, parent, label):
+        return ttk.Checkbutton(parent, text=label, style="App.TCheckbutton", variable=self.enabled,
+                               command=lambda: self.switch(parent.winfo_toplevel()))
+
     def stop_remembering(self):
         try:
             changed = self.editor.store.stop_remembering_shaders()
@@ -101,12 +104,12 @@ class ShaderView:
                                              f"Over {upper} through {gigas} Mbps", f"Above {gigas} Mbps")):
             label.configure(text=text)
 
-    def persist(self, changes):
+    def persist(self, changes, owner=None):
         try:
             self.editor.store.save_auto_shaders(changes)
         except OSError:
             theme_dialogs.showerror("Auto Shaders", "Could not save. Your previous settings are unchanged.",
-                                    parent=self.editor.root)
+                                    parent=owner or self.editor.root)
             return False
         self.ranges()
         return True
@@ -116,15 +119,15 @@ class ShaderView:
         if not self.persist({band: picker.get()}):
             picker.set(self.editor.store.auto_shaders[band])
 
-    def switch(self):
-        ok = self.save() if self.enabled.get() else self.persist({"enabled": False})
+    def switch(self, owner):
+        ok = self.save(owner) if self.enabled.get() else self.persist({"enabled": False}, owner)
         if not ok:
             self.enabled.set(self.editor.store.auto_shaders["enabled"])
         else:
             self.editor.poll_live()
             self.editor.update_status()
 
-    def save(self):
+    def save(self, owner=None):
         rules = self.editor.store.auto_shaders
         try:
             rules["enabled"] = self.enabled.get()
@@ -132,13 +135,13 @@ class ShaderView:
                 if field.get() != str(rules[key]):
                     rules[key] = float(field.get())
         except ValueError:
-            return self.invalid()
-        return self.persist(rules) if valid_rules(rules) else self.invalid()
+            return self.invalid(owner)
+        return self.persist(rules, owner) if valid_rules(rules) else self.invalid(owner)
 
-    def invalid(self):
+    def invalid(self, owner):
         theme_dialogs.showerror("Check bitrate cutoffs",
                                 "Enter three positive numbers in increasing order from left to right.",
-                                parent=self.editor.root)
+                                parent=owner or self.editor.root)
         return False
 
     def refresh(self, live):

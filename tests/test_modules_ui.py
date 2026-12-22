@@ -275,16 +275,72 @@ class ModuleTests(unittest.TestCase):
                 view.toggle.invoke()
             self.assertFalse(view.enabled.get())
 
+    def test_shader_toggles_share_state_validation_and_storage(self):
+        editor = self.editor
+        editor.open_page("Auto Shaders")
+        self.root.deiconify()
+        editor.open_switcher()
+        sw, view = editor.switcher, editor.shader_view
+        controls = (view.toggle, sw.shader_toggle, sw.compact_shader_toggle)
+
+        def check(enabled):
+            for control in controls:
+                self.assertEqual(control.instate(["selected"]), enabled)
+            saved = Store(self.store.preferences, self.store.journal, set).auto_shaders
+            self.assertEqual(saved["enabled"], enabled)
+            self.assertEqual(saved["gigas_cutoff"], 35)
+
+        view.cutoffs[2].set("35")
+        for i, control in enumerate(controls * 2):
+            sw.set_compact(control is sw.compact_shader_toggle)
+            self.root.update()
+            self.assertTrue(control.winfo_ismapped())
+            if control is not view.toggle:
+                for other in control.master.grid_slaves(column=0):
+                    self.assertLess(other.winfo_x() + other.winfo_width(), control.winfo_x())
+                self.assertLessEqual(control.winfo_x() + control.winfo_reqwidth(), control.master.winfo_width())
+            with patch.object(editor, "poll_live") as poll:
+                control.invoke()
+                poll.assert_called_once()
+            check(i % 2 == 0)
+
+        editor.open_page("Select Module")
+        with patch("shader_view.theme_dialogs.showerror") as error:
+            view.cutoffs[2].set("5")
+            sw.compact_shader_toggle.invoke()
+            self.assertIs(error.call_args.kwargs["parent"], sw.window)
+            check(False)
+            view.cutoffs[2].set("35")
+            sw.compact_shader_toggle.invoke()
+            check(True)
+            sw.set_compact(False)
+            with patch.object(self.store, "save_auto_shaders", side_effect=OSError):
+                sw.shader_toggle.invoke()
+            self.assertEqual(error.call_count, 2)
+            check(True)
+        self.assertEqual(self.store.preferences.read_text(), "{}")
+
     def test_module_cards_navigation_and_startup_commands(self):
         editor = self.editor
-        self.assertEqual(list(editor.navigation),
-                         ["Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter", "Auto Shaders", "Per-Show Settings"])
+        modules = ["Auto Shaders", "Conf Control", "Screenshot Sorter", "Subtitle Control"]
+        self.assertEqual(list(editor.navigation), ["Select Module", *modules, "Per-Show Settings"])
         self.assertEqual(set(editor.launch_vars),
                          {"auto_launch", "open_switcher", "minimize_editor", "start_screenshot_watching"})
         self.assertEqual(editor.startup_menu.index("end") + 1, len(editor.launch_vars))
         home = editor.pages["Select Module"]
         self.root.deiconify()
         self.root.update()
+        tabs = list(editor.navigation.values())
+        nav = tabs[0].master
+        divider, = nav.grid_slaves(row=0, column=1)
+        self.assertEqual(divider.winfo_width(), 1)
+        self.assertEqual(divider["bg"], editor.colors.detail)
+        gap = tabs[-1].grid_info()["column"] - 1
+        self.assertEqual(nav.grid_columnconfigure(gap, "weight"), 1)
+        self.assertGreater(tabs[-1].winfo_x() - tabs[-2].winfo_x() - tabs[-2].winfo_width(), 0)
+        row = [tabs[0], divider, *tabs[1:], editor.reload_button]
+        for left, right in zip(row, row[1:]):
+            self.assertLessEqual(left.winfo_x() + left.winfo_width(), right.winfo_x())
         group = home.children["module_list"]
         heading = next(w for w in home.winfo_children() if isinstance(w, tk.Label))
         self.assertLess(heading.winfo_y() + heading.winfo_height(), group.winfo_y())
@@ -299,8 +355,7 @@ class ModuleTests(unittest.TestCase):
             self.assertLess(card.winfo_x() + card.winfo_width(), group.winfo_width())
         buttons = [child for card in (first, second, third, fourth) for child in card.winfo_children()
                    if isinstance(child, ttk.Button)]
-        self.assertEqual([button["text"] for button in buttons],
-                         ["Open Conf Control", "Open Subtitle Control", "Open Screenshot Sorter", "Open Auto Shaders"])
+        self.assertEqual([button["text"] for button in buttons], [f"Open {name}" for name in modules])
         for card, button in zip((first, second, third, fourth), buttons):
             self.click(card)
             self.assertEqual(editor.page, button["text"].removeprefix("Open "))

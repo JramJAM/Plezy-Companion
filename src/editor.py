@@ -192,8 +192,7 @@ class Editor:
         self.viewport = Viewport(root, self.appearance)
         content = self.appearance.make(tk.Frame, self.viewport.body, bg=self.colors.bg)
         self.pages = {name: self.appearance.make(tk.Frame, content, bg=self.colors.bg)
-                      for name in ("Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter",
-                                   "Auto Shaders", "Per-Show Settings")}
+                      for name in ("Select Module", *workbench.MODULES, "Per-Show Settings")}
         workbench.build_toolbar(self, LAUNCH_OPTIONS)
         content.pack(fill="both", expand=True)
         workbench.build_home(self, self.pages["Select Module"])

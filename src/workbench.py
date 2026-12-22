@@ -10,6 +10,14 @@ from appearance import blend, contrast
 from desktop import WINDOWS
 
 
+MODULES = {
+    "Auto Shaders": "Choose a shader for each video based on its average bitrate.",
+    "Conf Control": "Edit MPV presets and switch them during playback.",
+    "Screenshot Sorter": "Automatically sort new screenshots into folders by show.",
+    "Subtitle Control": "Set dialogue position and size for a video or show.",
+}
+
+
 def split_page(page, editor, left, right):
     page.rowconfigure(0, weight=1)
     panes = []
@@ -71,17 +79,21 @@ def build_toolbar(editor, options):
     body = editor.viewport.body
     nav = app.make(tk.Frame, body, bg=c.sidebar, padx=6, pady=2)
     nav.pack(fill="x")
-    nav.columnconfigure(len(editor.pages), weight=1)
+    app.make(tk.Frame, nav, width=1, bg=c.detail).grid(row=0, column=1, sticky="ns", padx=5, pady=6)
+    gap = len(MODULES) + 2
+    nav.columnconfigure(gap, weight=1, minsize=12)
     editor.navigation = {}
     editor.tab_marks = {}
-    for column, name in enumerate(editor.pages):
+    # Reserve a divider after Home and flexible space before Per-Show Settings.
+    tabs = [(0, "Select Module"), *enumerate(MODULES, start=2), (gap + 1, "Per-Show Settings")]
+    for column, name in tabs:
         button = ttk.Button(nav, text=name, style="Flat.TButton", command=lambda name=name: editor.open_page(name))
         button.grid(row=0, column=column, sticky="nsew", ipady=2)
         editor.navigation[name] = button
         mark = app.make(tk.Frame, nav, height=3, bg=c.sidebar)
         mark.grid(row=1, column=column, sticky="ew", padx=4)
         editor.tab_marks[name] = mark
-    actions = len(editor.pages) + 1
+    actions = gap + 2
     editor.reload_button = ttk.Button(nav, text="Reload", style="Flat.TButton", command=editor.reload)
     editor.reload_button.grid(row=0, column=actions)
     editor.live_button = ttk.Button(nav, style="Flat.TButton", command=editor.toggle_live)
@@ -164,21 +176,17 @@ def menu_indicators(menu, app):
 
 def build_home(editor, page):
     editor.label(page, "Select Module", size=21, bold=True).pack(anchor="w", padx=36, pady=(30, 20))
-    modules = (("Conf Control", "Edit MPV presets and switch them during playback."),
-               ("Subtitle Control", "Set dialogue position and size for a video or show."),
-               ("Screenshot Sorter", "Automatically sort new screenshots into folders by show."),
-               ("Auto Shaders", "Choose a shader for each video based on its average bitrate."))
     app, colors = editor.appearance, editor.colors
     # Expose the same border around the list and between its rows.
     module_list = app.make(tk.Frame, page, name="module_list", bg=colors.strong, padx=1, pady=1)
     module_list.pack(fill="x", padx=36, pady=(0, 24))
-    for i, (name, description) in enumerate(modules):
+    for i, (name, description) in enumerate(MODULES.items()):
         bg = colors.row_background(i)
         card = app.make(tk.Frame, module_list, bg=bg, pady=4)
         card.pack(fill="x", pady=(1 if i else 0, 0))
         icon = app.make(tk.Canvas, card, bg=bg, width=56, height=56, highlightthickness=0)
         icon.pack(side="left", padx=20)
-        draw_icon(icon, i, app)
+        draw_icon(icon, name, app)
         action = ttk.Button(card, text=f"Open {name}", command=lambda name=name: editor.open_page(name),
                             style="TButton" if i else "Accent.TButton", width=-23)
         action.pack(side="right", padx=20)
@@ -191,7 +199,7 @@ def build_home(editor, page):
             widget.bind("<Button-1>", lambda _, button=action: button.invoke())
 
 
-def draw_icon(canvas, index, app):
+def draw_icon(canvas, name, app):
     """Keep the module pictograms tied to the active theme and text scale."""
     def draw(event=None):
         size = app.typeface().metrics("linespace") * 3
@@ -200,22 +208,22 @@ def draw_icon(canvas, index, app):
         ink = app.colors.panel_accent
         if contrast(ink, canvas["bg"]) < 3:
             ink = app.colors.panel_text
-        module_icon(canvas, index, size, ink, canvas["bg"], app.typeface(13, bold=True))
+        module_icon(canvas, name, size, ink, canvas["bg"], app.typeface(13, bold=True))
     app.root.bind("<<AppearanceChanged>>", draw, add="+")
     draw()
 
 
-def module_icon(canvas, index, size, ink, bg, font, left=0, top=0):
+def module_icon(canvas, name, size, ink, bg, font, left=0, top=0):
     """Draw the same pictogram on the home screen and in a theme preview."""
     stroke = max(1, size / 22)
-    if index == 0:
+    if name == "Conf Control":
         for x, y in ((16, 12), (33, 24), (21, 36)):
             canvas.create_line(4, y, 44, y, width=stroke, fill=ink, tags="module_icon")
             canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=bg, outline=ink, width=stroke, tags="module_icon")
-    elif index == 1:
+    elif name == "Subtitle Control":
         canvas.create_rectangle(3, 9, 45, 39, width=stroke, outline=ink, tags="module_icon")
         canvas.create_text(24, 24, text="CC", font=font, fill=ink, tags="module_icon")
-    elif index == 2:
+    elif name == "Screenshot Sorter":
         canvas.create_rectangle(3, 7, 45, 41, width=stroke, outline=ink, tags="module_icon")
         canvas.create_oval(29, 13, 36, 20, width=stroke, outline=ink, tags="module_icon")
         canvas.create_line(4, 34, 16, 20, 28, 33, 35, 26, 44, 35, width=stroke, fill=ink, tags="module_icon")
