@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import msvcrt
+from pathlib import Path
 import subprocess
 import time
 
@@ -230,6 +231,23 @@ def request_close(pids):
     _, hwnd = max(windows)
     if not post_message(hwnd, 0x10, 0, 0):  # WM_CLOSE
         raise ctypes.WinError(ctypes.get_last_error())
+
+
+def process_image(pid):
+    open_process = api(kernel, "OpenProcess", w.HANDLE, w.DWORD, w.BOOL, w.DWORD)
+    image_name = api(kernel, "QueryFullProcessImageNameW", w.BOOL, w.HANDLE, w.DWORD,
+                     w.LPWSTR, ctypes.POINTER(w.DWORD))
+    handle = open_process(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = w.DWORD(32768)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if not image_name(handle, 0, buffer, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return Path(buffer.value)
+    finally:
+        close_handle(handle)
 
 
 def launch(executable):

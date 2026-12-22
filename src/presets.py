@@ -9,6 +9,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 
+from auto_shaders import DEFAULTS as SHADER_DEFAULTS
 from settings_validation import (
     LAUNCH_FLAGS, InvalidSetting, checked_json, valid_video_key, validate_document, validate_local,
 )
@@ -230,6 +231,43 @@ class Store:
         else:
             local["scope_width"] = width
         self._save_local(local)
+
+    @property
+    def auto_shaders(self):
+        return self.local.get("auto_shaders", SHADER_DEFAULTS).copy()
+
+    def stop_remembering_shaders(self):
+        """Explicit button action only. Never queue edits to Plezy's cached preferences."""
+        if self.is_running():
+            raise Conflict("Close Plezy completely and try again, or change Shader Preset in Plezy.")
+        raw = self.preferences.read_bytes()
+        prefs = read_json(raw)
+        key = "shader_preset_scope"
+        # Plezy 2.26 PlayerSettingScopePref stores the enum name. An absent
+        # value means global on migrated profiles. Legacy stores use a prefix.
+        if (not isinstance(prefs, dict) or self.preferences.is_symlink()
+                or "flutter." + key in prefs
+                or (key not in prefs and prefs.get("plezy_legacy_prefs_migrated_v1") is not True)
+                or prefs.get(key, "global") not in ("global", "title", "library", "off")):
+            raise Conflict("Unrecognized Plezy settings. Change Shader Preset in Plezy instead.")
+        if prefs.get(key) == "off":
+            return False
+        updated = {**prefs, key: "off"}
+        proposed = json_bytes(updated)
+        if read_json(proposed) != updated or read_mpv(proposed) != read_mpv(raw):
+            raise Conflict("Could not verify the new preferences. Change Shader Preset in Plezy instead.")
+
+        def check_source():
+            if self.preferences.read_bytes() != raw or self.is_running():
+                raise Conflict("Plezy reopened or its settings changed. Close Plezy and try again.")
+
+        atomic_write(self.preferences, proposed, before_replace=check_source)
+        if self.preferences.read_bytes() != proposed:
+            raise Conflict("Could not verify the saved choice. Check Shader Preset in Plezy.")
+        return True
+
+    def save_auto_shaders(self, rules):
+        self._save_local({**self.local, "auto_shaders": {**self.auto_shaders, **rules}})
 
     @property
     def organizer(self):

@@ -9,6 +9,7 @@ import sqlite3
 import sys
 from typing import NamedTuple
 
+from auto_shaders import AutoShaders, OPTION
 from presets import option_lines
 from shows import ShowDetector, media_locator, resolve_capture, video_key
 if sys.platform == "win32":
@@ -86,12 +87,14 @@ class LivePlayer:
         self.cancelled = False
         self.detector = ShowDetector(preferences)
         self.session = 0
+        self.file_started = False
         self.playback = None
         self.change_playback(None)
         self.reapply = set()
 
-    def poll(self, pids, startup, desired, subtitles=None, global_settings=None, videos=None, temporary=None):
-        status = self.update(pids, startup, desired, subtitles or {}, global_settings, videos or {}, temporary)
+    def poll(self, pids, startup, desired, subtitles=None, global_settings=None, videos=None, temporary=None,
+             shaders=None):
+        status = self.update(pids, startup, desired, subtitles or {}, global_settings, videos or {}, temporary, shaders)
         active = status[0] in ("live", "partial") and self.playback is not None
         return status, self.detector.locator, self.detector.show, active, self.playback if active else None
 
@@ -184,6 +187,10 @@ class LivePlayer:
     def disconnect(self):
         if self.pipe is not None:
             try:
+                self.shaders.restore(self)
+            except (OSError, ValueError):
+                pass
+            try:
                 if self.local_original and self.same_playback() and not self.local_options_expired():
                     self.set_subtitles({})
             except (OSError, ValueError):
@@ -201,9 +208,15 @@ class LivePlayer:
         if self.playback and not playback:
             self.session += 1
         self.playback = playback
+        self.shaders = AutoShaders()
         self.local_original = {}
         self.local_values = {}
         self.local_failures = ()
+
+    def playback_event(self, event):
+        # A seamless replay can reuse both the path and playlist entry ID.
+        if event.get("event") == "start-file":
+            self.file_started = True
 
     def same_playback(self):
         return self.has_video(self.pipe) and playback_source(self.pipe, self.session)[1] == self.playback
@@ -232,7 +245,8 @@ class LivePlayer:
             return temporary[1]
         return None
 
-    def update(self, pids, startup, desired, subtitles=None, global_settings=None, videos=None, temporary=None):
+    def update(self, pids, startup, desired, subtitles=None, global_settings=None, videos=None, temporary=None,
+               shaders=None):
         if self.cancelled or not pids or not self.enabled(startup) or not self.enabled(desired):
             self.disconnect()
             return "off", ()
@@ -246,6 +260,9 @@ class LivePlayer:
         try:
             if self.pipe is None:
                 self.pipe = Pipe(self.name, pids)
+            watching = shaders and shaders["enabled"]
+            if watching:
+                self.pipe.on_event = self.playback_event
             # Plezy applies its startup config before opening media.
             if self.pipe.command("get_property", "idle-active"):
                 self.detector.detect(None)
@@ -255,6 +272,10 @@ class LivePlayer:
                 self.read_core_state(startup)
             target = live_options(desired)
             locator, playback = playback_source(self.pipe, self.session) if self.has_video(self.pipe) else (None, None)
+            if self.file_started:
+                self.file_started = False
+                if watching:
+                    self.shaders = AutoShaders()
             if playback and playback == self.playback and self.local_options_expired():
                 self.change_playback(None)
                 locator, playback = playback_source(self.pipe, self.session)
@@ -271,6 +292,11 @@ class LivePlayer:
                     self.set_subtitles({})
                     if self.local_failures:
                         return "partial", self.local_failures
+                if self.shaders.applied is not None and self.applied.get(OPTION) != target.get(OPTION):
+                    # A manual Conf Control change must capture the original
+                    # preset baseline, never the temporary automatic shader.
+                    self.shaders.restore(self)
+                    self.shaders.status = "Shader changed in Conf Control."
                 self.last_result = self.apply(target)
                 self.last_request = target
             values = self.subtitle_values(settings)
@@ -279,6 +305,11 @@ class LivePlayer:
                 if not self.same_playback():
                     return "waiting", ()
                 self.set_subtitles(values)
+            if playback and not self.cancelled and (watching or self.shaders.applied is not None):
+                self.shaders.update(self, shaders)
+            if not watching and self.shaders.applied is None and getattr(self.pipe, "on_event", None):
+                self.shaders = AutoShaders()
+                self.pipe.on_event = None
             if self.local_failures:
                 return "partial", self.last_result[1] + self.local_failures
             return self.last_result
@@ -405,7 +436,7 @@ class LivePlayer:
                     self.applied.pop(key, None)
                 # An ordinary preset change underneath a file-local override
                 # will also roll back on unload. Reassert it on the next file.
-                if key in SUBTITLE_OPTIONS:
+                if key in SUBTITLE_OPTIONS or key == OPTION:
                     self.reapply.discard(key)
                     try:
                         if self.pipe.command("get_property", f"option-info/{key}/set-locally"):

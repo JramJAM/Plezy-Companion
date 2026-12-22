@@ -215,10 +215,65 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(library.title["text"], "No show selected")
         self.assertTrue(all(button.instate(["disabled"]) for button in library.buttons))
 
+    def test_shader_saving_button_is_independent(self):
+        view = self.editor.shader_view
+        self.store.preferences.write_bytes(b'{"shader_preset_scope":"library"}')
+        with patch("shader_view.theme_dialogs.showinfo") as info:
+            view.stop_saving.invoke()
+            self.assertIn("now", info.call_args.args[1])
+            view.stop_saving.invoke()
+            self.assertIn("already", info.call_args.args[1])
+        self.assertFalse(view.enabled.get())
+        self.assertEqual(self.store.preferences.read_bytes(), b'{"shader_preset_scope":"off"}')
+        with patch("shader_view.theme_dialogs.showerror") as error:
+            with patch.object(self.store, "is_running", return_value=True):
+                view.stop_saving.invoke()
+            self.assertIn("Close Plezy", error.call_args.args[1])
+            with patch.object(self.store, "stop_remembering_shaders", side_effect=OSError):
+                view.stop_saving.invoke()
+            self.assertIn("Could not confirm", error.call_args.args[1])
+
+    def test_global_shader_rules_save_reopen_and_invalid_cutoffs(self):
+        self.editor.open_page("Auto Shaders")
+        view = self.editor.shader_view
+        self.assertFalse(view.enabled.get())
+        self.root.deiconify()
+        self.root.update()
+        body = view.toggle.master.master
+        labels = [w["text"] for w in body.winfo_children() if isinstance(w, tk.Label) and w.winfo_ismapped()]
+        self.assertTrue(view.stop_saving.winfo_ismapped())
+        warning = view.stop_saving.master.winfo_children()[0]
+        self.assertIn("conflict", warning["text"])
+        self.assertTrue(any("Remember Player Changes" in label and "Shader Preset" in label for label in labels))
+        self.assertEqual([x.get() for x in view.cutoffs], ["10", "20"])
+        for band, shader in zip(view.pickers, ("Anime4K Fast A", "NVScaler", "Off")):
+            view.pickers[band].set(shader)
+            view.pickers[band].event_generate("<<ComboboxSelected>>")
+        view.cutoffs[0].set("8.5")
+        view.toggle.invoke()
+        self.assertEqual(self.store.preferences.read_text(), "{}")
+        with self.assertRaises(OSError):
+            self.store.save_auto_shaders({"high": "unavailable preset"})
+        saved = Store(self.store.preferences, self.store.journal, set).auto_shaders
+        self.assertEqual(saved, dict(enabled=True, lower=8.5, upper=20, low="Anime4K Fast A",
+                                     middle="NVScaler", high="Off"))
+        with patch("shader_view.theme_dialogs.showerror") as error:
+            view.cutoffs[1].set("8.5")
+            view.save_button.invoke()
+            error.assert_called_once()
+            self.assertEqual(self.store.auto_shaders, saved)
+            view.toggle.invoke()
+            self.assertFalse(self.store.auto_shaders["enabled"])
+            self.assertEqual(self.store.auto_shaders["upper"], 20)
+            view.cutoffs[1].set("25")
+            with patch.object(self.store, "save_auto_shaders", side_effect=OSError):
+                view.toggle.invoke()
+            self.assertFalse(view.enabled.get())
+
     def test_module_cards_navigation_and_startup_commands(self):
         editor = self.editor
         self.assertEqual(list(editor.navigation),
-                         ["Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter", "Per-Show Settings"])
+                         ["Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter", "Auto Shaders", "Per-Show Settings"])
         self.assertEqual(set(editor.launch_vars),
                          {"auto_launch", "open_switcher", "minimize_editor", "start_screenshot_watching"})
         self.assertEqual(editor.startup_menu.index("end") + 1, len(editor.launch_vars))
@@ -228,19 +283,20 @@ class ModuleTests(unittest.TestCase):
         group = home.children["module_list"]
         heading = next(w for w in home.winfo_children() if isinstance(w, tk.Label))
         self.assertLess(heading.winfo_y() + heading.winfo_height(), group.winfo_y())
-        first, second, third = group.winfo_children()
+        first, second, third, fourth = group.winfo_children()
         self.assertGreater(first.winfo_y(), 0)
         self.assertLess(first.winfo_y() + first.winfo_height(), second.winfo_y())
         self.assertLess(second.winfo_y() + second.winfo_height(), third.winfo_y())
-        self.assertLess(third.winfo_y() + third.winfo_height(), group.winfo_height())
-        for card in (first, second, third):
+        self.assertLess(third.winfo_y() + third.winfo_height(), fourth.winfo_y())
+        self.assertLess(fourth.winfo_y() + fourth.winfo_height(), group.winfo_height())
+        for card in (first, second, third, fourth):
             self.assertGreater(card.winfo_x(), 0)
             self.assertLess(card.winfo_x() + card.winfo_width(), group.winfo_width())
-        buttons = [child for card in (first, second, third) for child in card.winfo_children()
+        buttons = [child for card in (first, second, third, fourth) for child in card.winfo_children()
                    if isinstance(child, ttk.Button)]
         self.assertEqual([button["text"] for button in buttons],
-                         ["Open Conf Control", "Open Subtitle Control", "Open Screenshot Sorter"])
-        for card, button in zip((first, second, third), buttons):
+                         ["Open Conf Control", "Open Subtitle Control", "Open Screenshot Sorter", "Open Auto Shaders"])
+        for card, button in zip((first, second, third, fourth), buttons):
             self.click(card)
             self.assertEqual(editor.page, button["text"].removeprefix("Open "))
             editor.navigation["Select Module"].invoke()

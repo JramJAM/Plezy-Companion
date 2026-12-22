@@ -142,7 +142,8 @@ def build_home(editor, page):
     editor.label(page, "Select Module", size=21, bold=True).pack(anchor="w", padx=36, pady=(30, 20))
     modules = (("Conf Control", "Edit MPV presets and switch them during playback."),
                ("Subtitle Control", "Set dialogue position and size for a video or show."),
-               ("Screenshot Sorter", "Automatically sort new screenshots into folders by show."))
+               ("Screenshot Sorter", "Automatically sort new screenshots into folders by show."),
+               ("Auto Shaders", "Choose a shader for each video based on its average bitrate."))
     app, colors = editor.appearance, editor.colors
     # Expose the same border around the list and between its rows.
     module_list = app.make(tk.Frame, page, name="module_list", bg=colors.strong, padx=1, pady=1)
@@ -190,10 +191,14 @@ def module_icon(canvas, index, size, ink, bg, font, left=0, top=0):
     elif index == 1:
         canvas.create_rectangle(3, 9, 45, 39, width=stroke, outline=ink, tags="module_icon")
         canvas.create_text(24, 24, text="CC", font=font, fill=ink, tags="module_icon")
-    else:
+    elif index == 2:
         canvas.create_rectangle(3, 7, 45, 41, width=stroke, outline=ink, tags="module_icon")
         canvas.create_oval(29, 13, 36, 20, width=stroke, outline=ink, tags="module_icon")
         canvas.create_line(4, 34, 16, 20, 28, 33, 35, 26, 44, 35, width=stroke, fill=ink, tags="module_icon")
+    else:
+        canvas.create_polygon(3, 16, 24, 6, 45, 16, 24, 26, fill="", outline=ink, width=stroke, tags="module_icon")
+        for y in (24, 32):
+            canvas.create_line(3, y, 24, y + 10, 45, y, fill=ink, width=stroke, tags="module_icon")
     canvas.scale("module_icon", 0, 0, size / 48, size / 48)
     canvas.move("module_icon", left, top)
     canvas.dtag("module_icon")

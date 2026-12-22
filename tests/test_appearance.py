@@ -154,7 +154,7 @@ class AppearanceTests(unittest.TestCase):
                     group = editor.pages["Select Module"].children["module_list"]
                     self.assertEqual(group["bg"], colors.strong)
                     self.assertEqual([c["bg"] for c in group.winfo_children()],
-                                     [colors.bg, colors.alternate_row, colors.bg])
+                                     [colors.bg, colors.alternate_row] * 2)
                     tree = editor.show_library.tree
                     self.assertEqual(str(tree.tag_configure("alternate", "background")), colors.alternate_row)
                     self.assertEqual(str(combo["font"]), str(editor.appearance.typeface()))

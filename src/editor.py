@@ -17,6 +17,7 @@ import workbench
 from organizer_view import OrganizerView
 from config_view import build_config_view
 from subtitles import build_subtitles
+from shader_view import ShaderView
 from appearance import Appearance, AppearanceNotifications
 import theme_dialogs as messagebox
 from theme_library import SYSTEM
@@ -189,7 +190,8 @@ class Editor:
         self.viewport = Viewport(root, self.appearance)
         content = self.appearance.make(tk.Frame, self.viewport.body, bg=self.colors.bg)
         self.pages = {name: self.appearance.make(tk.Frame, content, bg=self.colors.bg)
-                      for name in ("Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter", "Per-Show Settings")}
+                      for name in ("Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter",
+                                   "Auto Shaders", "Per-Show Settings")}
         workbench.build_toolbar(self, LAUNCH_OPTIONS)
         self.build_footer(self.viewport.body)
         content.pack(fill="both", expand=True)
@@ -197,6 +199,7 @@ class Editor:
         self.build_configuration(self.pages["Conf Control"])
         build_subtitles(self, self.pages["Subtitle Control"])
         self.organizer = OrganizerView(self, self.pages["Screenshot Sorter"])
+        self.shader_view = ShaderView(self, self.pages["Auto Shaders"])
         self.show_library = ShowLibrary(self.pages["Per-Show Settings"], self)
         self.open_page("Select Module")
         root.bind("<Control-s>", lambda _: self.page == "Conf Control" and self.save())
@@ -636,6 +639,8 @@ class Editor:
             self.navigation[key].configure(style="Current.Tab.Flat.TButton" if key == name else "Tab.Flat.TButton")
             self.appearance.configure(self.tab_marks[key], bg=self.colors.sidebar_focus if key == name else self.colors.sidebar)
         self.page = name
+        if name == "Auto Shaders":
+            self.update_status()
         self.viewport.home()
         if name == "Per-Show Settings":
             self.playback_bar.pack_forget()
@@ -1134,7 +1139,7 @@ class Editor:
         override = self.store.global_subtitles
         global_settings = override.get("settings") if override.get("enabled") else None
         query = (frozenset(self.pids), self.store.disk["active"], self.document["active"], self.store.subtitles,
-                 global_settings, self.store.video_subtitles, self.temporary_subtitles)
+                 global_settings, self.store.video_subtitles, self.temporary_subtitles, self.store.auto_shaders)
         if query != self.live_query:
             self.live_status = ("applying", ())
         if self.live_task is not None and self.live_task.done():
@@ -1155,7 +1160,7 @@ class Editor:
                 self.observe_show(locator if active else None, show if active else None)
         if self.live_task is None:
             self.live_query = (query[0], query[1], self.document["active"], self.store.subtitles,
-                               global_settings, self.store.video_subtitles, self.temporary_subtitles)
+                               global_settings, self.store.video_subtitles, self.temporary_subtitles, self.store.auto_shaders)
             self.live_started = time.time_ns()
             self.live_task = self.pool.submit(self.player.poll, *self.live_query)
 
@@ -1197,6 +1202,8 @@ class Editor:
         pending = self.store.pending
         enabled = self.player.enabled(self.document["active"])
         configured = self.player.enabled(self.store.disk["active"])
+        if self.page == "Auto Shaders":
+            self.shader_view.refresh(enabled and configured)
         self.live_button.configure(text="Disable live switching" if enabled else "Enable live switching")
         restarting = self.restart_deadline is not None
         launch_buttons = (self.launch_button, self.switcher.launch_button) if self.switcher else (self.launch_button,)

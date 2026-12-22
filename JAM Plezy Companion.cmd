@@ -3,7 +3,7 @@ rem SPDX-FileCopyrightText: 2026 JramJAM
 rem SPDX-License-Identifier: GPL-3.0-or-later
 
 setlocal DisableDelayedExpansion
-for %%F in (editor capture_files organizer organizer_view appearance windows_appearance config_view desktop live presets settings_validation show_library shows subtitles switcher theme_dialogs theme_library theme_picker viewport windows workbench) do (
+for %%F in (editor auto_shaders shader_view capture_files organizer organizer_view appearance windows_appearance config_view desktop live presets settings_validation show_library shows subtitles switcher theme_dialogs theme_library theme_picker viewport windows workbench) do (
     if not exist "%~dp0src\%%F.py" (
         echo A required file is missing. Restore the checkout and keep src beside this launcher.
         pause

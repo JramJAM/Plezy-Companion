@@ -8,6 +8,8 @@ import math
 from pathlib import Path
 import re
 
+from auto_shaders import valid_rules
+
 
 LAUNCH_FLAGS = ("auto_launch", "open_switcher", "minimize_editor", "start_screenshot_watching")
 
@@ -79,6 +81,8 @@ def _section(parent, name, *flags):
 def validate_local(local):
     """Reject unsafe input before it can trigger startup actions or replace a file."""
     _require(isinstance(local, dict), "the settings format")
+    if "auto_shaders" in local:
+        _require(valid_rules(local["auto_shaders"]), "the Auto Shaders cutoffs and presets")
     if "scope_width" in local:
         width = local["scope_width"]
         _require(type(width) is int and 1 <= width <= 32767, "the Scope panel width")

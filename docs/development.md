@@ -56,6 +56,16 @@ Check create, duplicate, edit, apply, delete, favorites, both switcher modes, A/
 
 Capture only the running program with synthetic content. Inspect every pixel area for private information, exclude metadata, place reviewed PNGs in docs/screenshots and embed them in the root README. After visual review, updating the exact SHA-256 entries also requires an authorized coordinated update of the shared Linux scanner pin. Until then retain new captures separately. Review the guard diff, reinstall it and rerun both suites.
 
+## Check Auto Shaders
+
+Use a temporary profile and a local test player. Keep the module off until you have selected the three shader presets. Check that the toggle survives reopening. At the default cutoffs, 10 and 20 Mbps both use Middle. Use file bytes multiplied by eight, divided by duration in seconds and then by one million. Test consecutive playlist entries, replay, a delayed file size, and a stream without a duration. The last case should leave playback alone.
+
+Compare the choices with Plezy 2.26.0’s [built-in presets](https://github.com/edde746/plezy/blob/2.26.0/lib/models/shader_preset.dart) and [asset order](https://github.com/edde746/plezy/blob/2.26.0/lib/services/shader_asset_loader.dart). Both platforms use the running player’s bundled assets. Include repeated Anime4K passes and the NVScaler HDR exception. Verify the entire chain before applying it.
+
+Plezy can [restore a remembered choice after an episode change](https://github.com/edde746/plezy/blob/2.26.0/lib/screens/video_player/parts/playback_reload.dart). Simulate that during startup. Check the warning about **Remember Player Changes → Shader Preset**. Companion only sets the file-local MPV shader list, so Plezy’s menu can still display its own selection. Inspect the active MPV list during playback. Select a different shader manually and verify it survives further polling and disabling. Without a manual change, disabling should restore the previous list. Keep Plezy’s preferences unchanged during playback tests.
+
+Test **Set Plezy to Don’t save** only with a disposable profile. With Plezy closed the button sets only `shader_preset_scope` to `off`, the enum name used by [Plezy’s settings service](https://github.com/edde746/plezy/blob/2.26.0/lib/services/settings_service.dart). Test an already disabled setting, an unsupported value, a running player, concurrent edits and a failed write. Verify that toggling Auto Shaders never changes this preference.
+
 ## Check Screenshot Organizer
 
 In Startup options, check **Start screenshot watching when Plezy launches**. Verify that watching starts once when Companion detects Plezy, including a player already running on first detection. An automatic watcher stops when the player closes. Manual Stop lasts until the next player launch. Manual Start stays active until stopped or Companion closes. Neither button changes the startup checkbox. An unavailable destination should leave the folder controls editable.

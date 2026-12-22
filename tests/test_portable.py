@@ -39,7 +39,7 @@ class PortableTests(unittest.TestCase):
                     self.assertEqual(module.read_bytes(), (ROOT / "src" / module.name).read_bytes())
                 self.assertEqual((app / "linux_start.py").exists(), linux)
                 self.assertEqual((app / "windows.py").exists(), not linux)
-                for name in ("editor.py", "organizer.py", "organizer_view.py", "capture_files.py",
+                for name in ("editor.py", "auto_shaders.py", "shader_view.py", "organizer.py", "organizer_view.py", "capture_files.py",
                              "theme_library.py", "theme_picker.py", "theme_dialogs.py", "README.md"):
                     self.assertTrue((app / name).is_file())
                 self.assertEqual(list(folder.rglob("modern-color-schemes.json")), [])

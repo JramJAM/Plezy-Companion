@@ -38,6 +38,44 @@ class PreferenceTests(unittest.TestCase):
         store.stage(store.current, dict(store.current, active="fixture=1"), "")
         return store
 
+    def test_explicit_shader_scope_change_preserves_other_preferences_and_queue(self):
+        store = self.queue()
+        queue = self.journal.read_bytes()
+        for scope in (None, "library", "global", "title", "off"):
+            data = {"plezy_legacy_prefs_migrated_v1": True, "global_shader_preset": "nvscaler",
+                    "playback_speed_scope": "title", "other": [True, 1, {"nested": "fixture"}]}
+            if scope:
+                data["shader_preset_scope"] = scope
+            self.prefs.write_bytes(json_bytes(data))
+            self.assertEqual(store.stop_remembering_shaders(), scope != "off")
+            self.assertEqual(json.loads(self.prefs.read_bytes()), {**data, "shader_preset_scope": "off"})
+            self.assertEqual(self.journal.read_bytes(), queue)
+            self.assertFalse(store.backup.exists())
+
+    def test_shader_scope_refuses_unsupported_races_and_failed_writes(self):
+        store = self.load()
+        for raw in (b'{}', b'{', b'{"shader_preset_scope":1}', b'{"flutter.shader_preset_scope":"title"}'):
+            self.prefs.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                store.stop_remembering_shaders()
+            self.assertEqual(self.prefs.read_bytes(), raw)
+        raw = b'{"shader_preset_scope":"global"}'
+        self.prefs.write_bytes(raw)
+        with patch.object(store, "is_running", side_effect=[False, True]), self.assertRaises(Conflict):
+            store.stop_remembering_shaders()
+        with patch("presets.os.replace", side_effect=PermissionError), self.assertRaises(OSError):
+            store.stop_remembering_shaders()
+        self.assertEqual(self.prefs.read_bytes(), raw)
+
+        def intervene(*args, **kwargs):
+            self.prefs.write_bytes(b'{"new":true}')
+            atomic_write(*args, **kwargs)
+
+        with patch("presets.atomic_write", side_effect=intervene), self.assertRaises(Conflict):
+            store.stop_remembering_shaders()
+        self.assertEqual(self.prefs.read_bytes(), b'{"new":true}')
+        self.assertFalse(list(self.directory.glob("*.tmp")))
+
     def test_scope_width_is_optional_and_independent_of_queued_edits(self):
         self.journal.write_bytes(b'{"window":[0,0,960,640],"extra":7}')
         store = self.queue()

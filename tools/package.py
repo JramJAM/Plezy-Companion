@@ -23,7 +23,8 @@ GPL3_SHA256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
 LAUNCHER = NAME + ".cmd"
 COMMON = (
     "desktop.py", "capture_files.py", "organizer.py", "organizer_view.py",
-    "appearance.py", "config_view.py", "workbench.py", "subtitles.py", "editor.py", "live.py", "presets.py",
+    "auto_shaders.py", "shader_view.py", "appearance.py", "config_view.py", "workbench.py", "subtitles.py",
+    "editor.py", "live.py", "presets.py",
     "settings_validation.py", "show_library.py", "shows.py", "switcher.py",
     "theme_dialogs.py", "theme_library.py", "theme_picker.py", "viewport.py",
 )

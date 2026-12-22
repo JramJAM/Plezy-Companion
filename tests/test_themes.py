@@ -546,7 +546,7 @@ class ThemeTests(unittest.TestCase):
                     self.assertEqual(row.itemcget("preview", "fill"), r["navigationBackground"])
                     labels = [row.itemcget(i, "text") for i in row.find_all() if row.type(i) == "text"]
                     for label in (theme.description, "Dark" if theme.dark else "Light",
-                                  "Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter"):
+                                  "Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter", "Auto Shaders"):
                         self.assertIn(label, labels)
                     for widget in (root, sw.window, sw.full, sw.compact, sw.key_recorder.window,
                                    picker.window, *editor.pages.values()):
@@ -560,7 +560,7 @@ class ThemeTests(unittest.TestCase):
                     group = editor.pages["Select Module"].children["module_list"]
                     self.assertEqual(group["bg"], r["controlBorder"])
                     cards = group.winfo_children()
-                    self.assertEqual([c["bg"] for c in cards], [r["surface"], r["alternateSurface"], r["surface"]])
+                    self.assertEqual([c["bg"] for c in cards], [r["surface"], r["alternateSurface"]] * 2)
                     self.assertEqual(editor.connection["bg"], r["informationBackground"])
                     self.assertEqual(editor.connection["fg"], r["informationForeground"])
                     self.assertEqual(style.lookup("Treeview", "background", ["selected"]), r["selectedBackground"])

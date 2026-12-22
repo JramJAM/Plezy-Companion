@@ -36,7 +36,7 @@ def preview(canvas, app, theme, left, top, right):
     pad = round(unit * .65)
     height = round(unit * 2.2)
     y = top + height // 2
-    bottom = top + 4 * height
+    bottom = top + 5 * height
     rounded(canvas, left, top, right, bottom, 6, fill=c.sidebar, tags="preview")
     symbol(canvas, "home", left + pad, y, unit, c.sidebar_text)
     x = left + 2 * pad + unit
@@ -46,7 +46,7 @@ def preview(canvas, app, theme, left, top, right):
     if small.measure(preset) <= available:
         canvas.create_text(right - pad, y, text=preset, fill=c.sidebar_text, font=small, anchor="e")
 
-    for i, name in enumerate(("Conf Control", "Subtitle Control", "Screenshot Sorter")):
+    for i, name in enumerate(("Conf Control", "Subtitle Control", "Screenshot Sorter", "Auto Shaders")):
         edge = top + (i + 1) * height
         y = edge + height // 2
         bg = c.row_background(i)
