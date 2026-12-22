@@ -58,7 +58,7 @@ Capture only the running program with synthetic content. Inspect every pixel are
 
 ## Check Auto Shaders
 
-Use a temporary profile and a local test player. Keep the module off until you have selected the three shader presets. Check that the toggle survives reopening. At the default cutoffs, 10 and 20 Mbps both use Middle. Use file bytes multiplied by eight, divided by duration in seconds and then by one million. Test consecutive playlist entries, replay, a delayed file size, and a stream without a duration. The last case should leave playback alone.
+Use a temporary profile and a local test player. Keep the module off until you have selected the four shader presets. Check that the toggle survives reopening. At the default cutoffs, Low is below 10 Mbps, Medium includes 10 through 20, High is over 20 through 40, and Gigas is above 40. Older profiles inherit High for Gigas. If the existing upper cutoff is at least 40, the new cutoff starts at twice that value. Use file bytes multiplied by eight, divided by duration in seconds and then by one million. Test consecutive playlist entries, replay, a delayed file size, and a stream without a duration. The last case should leave playback alone.
 
 Compare the choices with Plezy 2.26.0’s [built-in presets](https://github.com/edde746/plezy/blob/2.26.0/lib/models/shader_preset.dart) and [asset order](https://github.com/edde746/plezy/blob/2.26.0/lib/services/shader_asset_loader.dart). Both platforms use the running player’s bundled assets. Include repeated Anime4K passes and the NVScaler HDR exception. Verify the entire chain before applying it.
 

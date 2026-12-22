@@ -244,19 +244,22 @@ class ModuleTests(unittest.TestCase):
         self.assertTrue(view.stop_saving.winfo_ismapped())
         warning = view.stop_saving.master.winfo_children()[0]
         self.assertIn("conflict", warning["text"])
+        self.assertTrue(any("in-player shader selector" in label and "different preset or Off" in label
+                            for label in labels))
         self.assertTrue(any("Remember Player Changes" in label and "Shader Preset" in label for label in labels))
-        self.assertEqual([x.get() for x in view.cutoffs], ["10", "20"])
-        for band, shader in zip(view.pickers, ("Anime4K Fast A", "NVScaler", "Off")):
+        self.assertEqual([x.get() for x in view.cutoffs], ["10", "20", "40"])
+        for band, shader in zip(view.pickers, ("Anime4K Fast A", "NVScaler", "Off", "ArtCNN C4F16")):
             view.pickers[band].set(shader)
             view.pickers[band].event_generate("<<ComboboxSelected>>")
         view.cutoffs[0].set("8.5")
+        view.cutoffs[2].set("45.5")
         view.toggle.invoke()
         self.assertEqual(self.store.preferences.read_text(), "{}")
         with self.assertRaises(OSError):
             self.store.save_auto_shaders({"high": "unavailable preset"})
         saved = Store(self.store.preferences, self.store.journal, set).auto_shaders
         self.assertEqual(saved, dict(enabled=True, lower=8.5, upper=20, low="Anime4K Fast A",
-                                     middle="NVScaler", high="Off"))
+                                     middle="NVScaler", high="Off", gigas="ArtCNN C4F16", gigas_cutoff=45.5))
         with patch("shader_view.theme_dialogs.showerror") as error:
             view.cutoffs[1].set("8.5")
             view.save_button.invoke()

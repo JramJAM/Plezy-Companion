@@ -5,7 +5,7 @@
 import tkinter as tk
 from tkinter import ttk
 
-from auto_shaders import BANDS, CHOICES, valid_rules
+from auto_shaders import BANDS, CHOICES, CUTOFFS, valid_rules
 from presets import Conflict
 import theme_dialogs
 
@@ -15,11 +15,11 @@ class ShaderView:
         self.editor = editor
         saved = editor.store.auto_shaders
         self.enabled = tk.BooleanVar(page, saved["enabled"])
-        self.cutoffs = [tk.StringVar(page, str(saved[key])) for key in ("lower", "upper")]
+        self.cutoffs = [tk.StringVar(page, str(saved[key])) for key in CUTOFFS]
         self.pickers = {}
         app, colors = editor.appearance, editor.colors
         body = app.make(tk.Frame, page, bg=colors.bg)
-        body.pack(fill="both", expand=True, padx=36, pady=24)
+        body.pack(fill="both", expand=True, padx=36, pady=16)
         header = app.make(tk.Frame, body, bg=colors.bg)
         header.pack(fill="x")
         editor.label(header, "Auto Shaders", size=21, bold=True).pack(side="left")
@@ -30,12 +30,14 @@ class ShaderView:
         def note(text):
             label = editor.label(body, text, color=colors.muted)
             label.configure(justify="left", width=1)
-            label.pack(fill="x", pady=(4, 10))
+            label.pack(fill="x", pady=(3, 6))
             label.bind("<Configure>", lambda e: label.configure(wraplength=max(240, e.width - 6)))
             return label
 
         note("Companion chooses once per video, including autoplay episodes. Its choice overrides Plezy’s "
              "remembered shader for this playback. Later changes in Plezy take priority.")
+        note("Auto Shaders applies presets directly to the video. Plezy’s in-player shader selector may still "
+             "show a different preset or Off while the effect is active.")
         warning = app.make(tk.Frame, body, bg=colors.bg)
         warning.pack(fill="x", pady=(4, 0))
         editor.label(warning, "Warning — Plezy’s remembered shader can conflict with Auto Shaders",
@@ -45,24 +47,24 @@ class ShaderView:
         note("In Plezy, go to Settings → Video Playback → Remember Player Changes → Shader Preset → Don’t save. "
              "Or close Plezy and use the button above. Enabling Auto Shaders alone leaves this setting unchanged.")
         form = app.make(tk.Frame, body, bg=colors.bg)
-        form.pack(fill="x", pady=(10, 0))
-        for column, heading in enumerate(("Lower cutoff (Mbps)", "Upper cutoff (Mbps)")):
+        form.pack(fill="x", pady=(5, 0))
+        for column, heading in enumerate(("Low limit (Mbps)", "Medium limit (Mbps)", "High limit (Mbps)")):
             editor.label(form, heading, bold=True).grid(row=0, column=column, sticky="w", padx=(0, 20))
-            field = ttk.Entry(form, name=("lower", "upper")[column], width=16, textvariable=self.cutoffs[column])
+            field = ttk.Entry(form, name=CUTOFFS[column], width=16, textvariable=self.cutoffs[column])
             field.grid(row=1, column=column, sticky="ew", padx=(0, 20), pady=(5, 16))
             field.bind("<Return>", lambda _: self.save())
         self.save_button = ttk.Button(form, text="Save cutoffs", command=self.save)
-        self.save_button.grid(row=1, column=2, sticky="w", pady=(5, 16))
+        self.save_button.grid(row=1, column=3, sticky="w", pady=(5, 16))
         table = app.make(tk.Frame, body, bg=colors.strong, padx=1, pady=1)
         table.pack(fill="x", pady=(6, 8))
         table.columnconfigure(0, weight=1)
         self.labels = []
         for i, band in enumerate(BANDS):
             bg = colors.row_background(i)
-            row = app.make(tk.Frame, table, bg=bg, padx=14, pady=10)
+            row = app.make(tk.Frame, table, bg=bg, padx=14, pady=7)
             row.grid(row=i, column=0, sticky="ew", pady=(int(i > 0), 0))
             row.columnconfigure(1, weight=1)
-            title = editor.label(row, band.title(), bg=bg, bold=True)
+            title = editor.label(row, BANDS[band], bg=bg, bold=True)
             title.configure(width=9)
             title.grid(row=0, column=0, sticky="w")
             label = editor.label(row, "", bg=bg)
@@ -94,9 +96,9 @@ class ShaderView:
 
     def ranges(self):
         rules = self.editor.store.auto_shaders
-        lower, upper = (str(rules[k]).removesuffix(".0") for k in ("lower", "upper"))
+        lower, upper, gigas = (str(rules[k]).removesuffix(".0") for k in CUTOFFS)
         for label, text in zip(self.labels, (f"Below {lower} Mbps", f"{lower} to {upper} Mbps, inclusive",
-                                             f"Above {upper} Mbps")):
+                                             f"Over {upper} through {gigas} Mbps", f"Above {gigas} Mbps")):
             label.configure(text=text)
 
     def persist(self, changes):
@@ -125,15 +127,17 @@ class ShaderView:
     def save(self):
         rules = self.editor.store.auto_shaders
         try:
-            rules.update(enabled=self.enabled.get(), lower=float(self.cutoffs[0].get()),
-                         upper=float(self.cutoffs[1].get()))
+            rules["enabled"] = self.enabled.get()
+            for key, field in zip(CUTOFFS, self.cutoffs):
+                if field.get() != str(rules[key]):
+                    rules[key] = float(field.get())
         except ValueError:
             return self.invalid()
         return self.persist(rules) if valid_rules(rules) else self.invalid()
 
     def invalid(self):
         theme_dialogs.showerror("Check bitrate cutoffs",
-                                "Enter two positive numbers. The lower cutoff must be smaller than the upper one.",
+                                "Enter three positive numbers in increasing order from left to right.",
                                 parent=self.editor.root)
         return False
 

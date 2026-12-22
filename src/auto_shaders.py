@@ -8,8 +8,10 @@ import sys
 
 
 KEEP = "Keep Plezy setting"
-BANDS = ("low", "middle", "high")
-DEFAULTS = dict(enabled=False, lower=10, upper=20, low=KEEP, middle=KEEP, high=KEEP)
+# Retain the original three keys for existing profiles.
+BANDS = {"low": "Low", "middle": "Medium", "high": "High", "gigas": "Gigas"}
+CUTOFFS = ("lower", "upper", "gigas_cutoff")
+DEFAULTS = dict(enabled=False, lower=10, upper=20, gigas_cutoff=40, low=KEEP, middle=KEEP, high=KEEP, gigas=KEEP)
 OPTION = "glsl-shaders"
 LOCAL = "file-local-options/" + OPTION
 
@@ -42,10 +44,35 @@ def positive(value):
     return type(value) in (int, float) and 0 < value < math.inf
 
 
+def expanded_rules(rules):
+    # Read old profiles without rewriting the journal until the user saves.
+    result = rules.copy()
+    if "gigas_cutoff" not in result and positive(result.get("upper")):
+        upper = result["upper"]
+        result["gigas_cutoff"] = 40 if upper < 40 else upper * 2
+        if result["gigas_cutoff"] == math.inf:
+            result["gigas_cutoff"] = int(upper) * 2
+    result.setdefault("gigas", result.get("high"))
+    return result
+
+
 def valid_rules(rules):
-    return (isinstance(rules, dict) and type(rules.get("enabled")) is bool
-            and positive(rules.get("lower")) and positive(rules.get("upper"))
-            and rules["lower"] < rules["upper"] and all(rules.get(k) in CHOICES for k in BANDS))
+    if not isinstance(rules, dict):
+        return False
+    rules = expanded_rules(rules)
+    return (type(rules.get("enabled")) is bool and all(positive(rules.get(k)) for k in CUTOFFS)
+            and rules["lower"] < rules["upper"] < rules["gigas_cutoff"]
+            and all(rules.get(k) in CHOICES for k in BANDS))
+
+
+def band_for(rate, rules):
+    if rate < rules["lower"]:
+        return "low"
+    if rate <= rules["upper"]:
+        return "middle"
+    if rate <= rules["gigas_cutoff"]:
+        return "high"
+    return "gigas"
 
 
 def average_mbps(size, seconds):
@@ -148,9 +175,9 @@ class AutoShaders:
             self.waiting_for_data = True
             self.status = "Waiting for file size and duration. Plezy’s shader stays in use."
             return
-        band = "low" if rate < rules["lower"] else "high" if rate > rules["upper"] else "middle"
+        band = band_for(rate, rules)
         choice = rules[band]
-        summary = f"{rate:.2f} Mbps  ·  {band.title()}  ·  {choice}"
+        summary = f"{rate:.2f} Mbps  ·  {BANDS[band]}  ·  {choice}"
         self.decided = True
         self.status = summary
         if choice == KEEP:

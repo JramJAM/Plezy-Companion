@@ -9,7 +9,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 
-from auto_shaders import DEFAULTS as SHADER_DEFAULTS
+from auto_shaders import DEFAULTS as SHADER_DEFAULTS, expanded_rules
 from settings_validation import (
     LAUNCH_FLAGS, InvalidSetting, checked_json, valid_video_key, validate_document, validate_local,
 )
@@ -234,7 +234,7 @@ class Store:
 
     @property
     def auto_shaders(self):
-        return self.local.get("auto_shaders", SHADER_DEFAULTS).copy()
+        return expanded_rules(self.local.get("auto_shaders", SHADER_DEFAULTS))
 
     def stop_remembering_shaders(self):
         """Explicit button action only. Never queue edits to Plezy's cached preferences."""

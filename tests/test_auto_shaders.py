@@ -45,7 +45,8 @@ class ShaderTests(unittest.TestCase):
         self.player = LivePlayer(Path(folder.name) / "prefs.json")
         self.pipe = ShaderPipe()
         self.player.pipe = self.pipe
-        self.rules = dict(DEFAULTS, enabled=True, low="NVScaler", middle="Off", high="ArtCNN C4F32")
+        self.rules = dict(DEFAULTS, enabled=True, low="NVScaler", middle="Off", high="ArtCNN C4F32",
+                          gigas="Anime4K HQ A")
         paths = patch("auto_shaders.shader_paths", side_effect=lambda pid, key: list(PRESETS[key]))
         self.paths = paths.start()
         self.addCleanup(paths.stop)
@@ -58,7 +59,8 @@ class ShaderTests(unittest.TestCase):
 
     def test_average_boundaries_autoplay_and_replay(self):
         for entry, size, choice in ((1, 12499999, "NVScaler"), (2, 12500000, "Off"),
-                                    (3, 25000000, "Off"), (4, 25000001, "ArtCNN C4F32")):
+                                    (3, 25000000, "Off"), (4, 25000001, "ArtCNN C4F32"),
+                                    (5, 50000000, "ArtCNN C4F32"), (6, 50000001, "Anime4K HQ A")):
             self.pipe.props.update({"playlist/0/id": entry, "file-size": size, OPTION: ["previous.glsl"]})
             self.poll(2)
             self.assertEqual(self.pipe.writes[-1], list(PRESETS[choice]))
@@ -75,7 +77,7 @@ class ShaderTests(unittest.TestCase):
         self.pipe.idle = False
         self.pipe.props[OPTION] = ["previous.glsl"]
         self.poll(2)
-        self.assertEqual(len(self.pipe.writes), 6)
+        self.assertEqual(len(self.pipe.writes), 8)
 
     def test_invalid_inputs_and_delayed_metadata(self):
         self.assertEqual(average_mbps(22712500, 10), 18.17)
@@ -83,7 +85,8 @@ class ShaderTests(unittest.TestCase):
             self.assertIsNone(average_mbps(bad, 1))
             self.assertIsNone(average_mbps(1, bad))
             self.assertFalse(valid_rules(dict(self.rules, lower=bad)))
-        for key, value in (("lower", 20), ("upper", 9), ("middle", "unknown"), ("enabled", 1)):
+        for key, value in (("lower", 20), ("upper", 9), ("gigas_cutoff", 20),
+                           ("gigas_cutoff", 15), ("gigas", "unknown"), ("middle", "unknown"), ("enabled", 1)):
             self.assertFalse(valid_rules({**self.rules, key: value}))
         for size in (None, 0, MpvError("unavailable")):
             self.pipe.props["file-size"] = size
