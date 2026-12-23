@@ -23,6 +23,12 @@ REVIEWED_CATALOG_UPDATES = frozenset({
 EVENTS = ("pre-commit", "commit-msg", "pre-push")
 # Exact captures approved after visual review. Never allow arbitrary binary images.
 SCREENSHOTS = {
+    "docs/screenshots/module-sidebar.png": "63295a0d6539457d0c2cbbbf09bfddcff9710621d91011ae4fb73e3fbe066cfa",
+    "docs/screenshots/picture-presets.png": "ea67aeb3bea81b2359e7d2e7fdd8f400cc59afac9055eb2bf7b4602c0f240065",
+    "docs/screenshots/screenshot-folders.png": "e82f0e40ab1aeed016dd8e57ad759d7e36e311874b108a96450dd28a1d201437",
+    "docs/screenshots/series-choices.png": "bb3660d22236fa1ab6b7fce7eff52a5e046119c52267cad8c892066e21a01098",
+    "docs/screenshots/shader-bands.png": "38891c3bbd0148085af54ca5cd8ee881b314b42e6722b7c2043b48cdd89731fe",
+    "docs/screenshots/subtitle-position.png": "e466fa820bfda3bd0c52904f94d92ea2c5c2cbdc9d6b6ebaf1be79846ea48f96",
     "docs/screenshots/auto-shaders.png": "4935c9a5eec1b91a574ca260ceecb7353dd9a88035c21ad6cbf89845139ccb82",
     "docs/screenshots/compact-switcher.png": "28f5a99e54c4da950904bf51f06b0c92c062d808c8e67a0ce6d294c93f364257",
     "docs/screenshots/conf-control.png": "71a7262dffcf593f01d9b3a63d8fcb30f769dc6ef005d558ee043589ef17e580",

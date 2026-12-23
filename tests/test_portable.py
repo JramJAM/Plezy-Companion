@@ -50,6 +50,6 @@ class PortableTests(unittest.TestCase):
                 images = app / "docs/screenshots"
                 self.assertEqual({p.name for p in images.iterdir()},
                                  {p.name for p in (ROOT / "docs/screenshots").iterdir()})
-                self.assertTrue((images / "auto-shaders.png").is_file())
+                self.assertTrue((images / "shader-bands.png").is_file())
                 with self.assertRaises(FileExistsError):
                     portable.stage(files, Path(tmp))
