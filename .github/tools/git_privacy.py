@@ -23,6 +23,15 @@ REVIEWED_CATALOG_UPDATES = frozenset({
 EVENTS = ("pre-commit", "commit-msg", "pre-push")
 # Exact captures approved after visual review. Never allow arbitrary binary images.
 SCREENSHOTS = {
+    "docs/screenshots/compact-switcher-light.png": "e40fe8593af304e0b20cd54547126e25b1b05819aa56de7915d86686c6235d4b",
+    "docs/screenshots/floating-switcher-light.png": "cd03edba0e9f6483eee630780179d687130fe839c6208c92a5acda477945c446",
+    "docs/screenshots/manage-themes-light.png": "fac812c5c45a9ddc7d2d661bfb9cab61f729a23a06a10dae162e5f84fab053a5",
+    "docs/screenshots/module-sidebar-light.png": "c50345ca159d5d8c5262c92c0cdd5c3e128f8ae3a0037ea5636a3fdcfab2f8ae",
+    "docs/screenshots/picture-presets-light.png": "ee8c972405fad9e920d7b8ba545c230808ac94344fd4618895ad5b2ece48e2a6",
+    "docs/screenshots/screenshot-folders-light.png": "27f15f2261403ae16030d4f04de7927b56ba6c1d71b7b303deddf112449d340e",
+    "docs/screenshots/series-choices-light.png": "522eab1ba5d38ef99340ed54ec4d754f952c3984d6faa7adac5b2a335934d307",
+    "docs/screenshots/shader-bands-light.png": "a7fe3f8d307624ada2c3d00e493da255031d57e923ee6b9e796356e721e0a600",
+    "docs/screenshots/subtitle-position-light.png": "2cf7b0b6c3e41d273c0253e0966a525c0d508f695325d559906379505100a1e0",
     "docs/screenshots/module-sidebar.png": "63295a0d6539457d0c2cbbbf09bfddcff9710621d91011ae4fb73e3fbe066cfa",
     "docs/screenshots/picture-presets.png": "ea67aeb3bea81b2359e7d2e7fdd8f400cc59afac9055eb2bf7b4602c0f240065",
     "docs/screenshots/screenshot-folders.png": "e82f0e40ab1aeed016dd8e57ad759d7e36e311874b108a96450dd28a1d201437",
