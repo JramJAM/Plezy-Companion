@@ -56,6 +56,7 @@ unregister_hotkey = api(user, "UnregisterHotKey", w.BOOL, w.HWND, ctypes.c_int)
 map_virtual_key = api(user, "MapVirtualKeyW", w.UINT, w.UINT, w.UINT)
 get_key_name = api(user, "GetKeyNameTextW", ctypes.c_int, w.LONG, w.LPWSTR, ctypes.c_int)
 get_key_state = api(user, "GetKeyState", w.SHORT, ctypes.c_int)
+send_message = api(user, "SendMessageW", w.LPARAM, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 monitor_from_rect = api(user, "MonitorFromRect", w.HANDLE, ctypes.POINTER(w.RECT), w.DWORD)
 monitor_info = api(user, "GetMonitorInfoW", w.BOOL, w.HANDLE, w.LPVOID)
 process_session = api(kernel, "ProcessIdToSessionId", w.BOOL, w.DWORD, ctypes.POINTER(w.DWORD))
@@ -79,6 +80,19 @@ RESERVED_HOTKEYS = {0x5B, 0x5C, 0x7B}  # Windows logo keys alone and F12
 
 class MonitorInfo(ctypes.Structure):
     _fields_ = [("size", w.DWORD), ("monitor", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
+
+
+def caption_icon_center(root):
+    """Locate the native small icon in client coordinates, including when maximized."""
+    hwnd = int(root.wm_frame(), 16)
+    size = user.GetSystemMetrics(49)  # SM_CXSMICON
+    x, y = root.winfo_rootx(), root.winfo_rooty() - user.GetSystemMetrics(4) // 2
+    # The system menu hit region includes the leading caption margin.
+    for offset in range(size * 2, size // 2, -1):
+        point = ((y & 0xffff) << 16) | ((x + offset) & 0xffff)
+        if send_message(hwnd, 0x84, 0, point) == 3:  # WM_NCHITTEST, HTSYSMENU
+            return offset + 1 - size // 2
+    return None
 
 
 def work_area(window, rect=None):

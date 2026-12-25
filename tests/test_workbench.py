@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from editor import Editor, LAUNCH_OPTIONS
 from presets import Store
+from theme_dialogs import show_license
 from test_auto_shaders import ShaderPipe
 
 
@@ -33,6 +34,108 @@ class WorkbenchTests(unittest.TestCase):
         self.addCleanup(self.editor.close)
         self.addCleanup(self.editor.show, "current")
         self.root.update()
+
+    def test_sidebar_margin_and_license(self):
+        root, sidebar = self.root, self.editor.sidebar
+        body = sidebar.viewport.body
+        original = (Path(__file__).resolve().parents[1] / "LICENSE").read_bytes()
+        self.editor.open_page("Conf Control")
+        self.editor.config.insert("end", "\n# draft")
+        for index, close in enumerate(("button", "escape", "system")):
+            if index:
+                sidebar.toggle.invoke()
+            root.update()
+            x, y, size = sidebar.click.bounds()
+            self.assertEqual(size, min(14, round(root.winfo_fpixels("1i") / 12)))
+            for dx in (0, size - 1):
+                for dy in (0, size - 1):
+                    self.assertIs(root.winfo_containing(x + dx, y + dy), body)
+            point = dict(x=x - body.winfo_rootx() + size // 2, y=y - body.winfo_rooty() + size // 2)
+            prior = body.winfo_geometry()
+            body.event_generate("<ButtonPress-1>", state=1, **point)
+            body.event_generate("<ButtonRelease-1>", state=257, **point)
+            root.update()
+            dialog = root.children["license"]
+            self.assertIs(root.grab_current(), dialog)
+            self.assertEqual(str(dialog.transient()), str(root))
+            self.assertTrue(all(dialog.resizable()))
+            self.assertIn(root.title(), dialog.title())
+            show_license(root)
+            self.assertIs(root.children["license"], dialog)
+            text = dialog.nametowidget("body.terms")
+            self.assertEqual(text["wrap"], "word")
+            self.assertEqual(text.yview()[0], 0)
+            text.insert("1.0", "ignored")
+            self.assertEqual(text.get("1.0", "end-1c").encode(), original)
+            text.tag_add("sel", "1.0", "1.end")
+            self.assertTrue(text.tag_ranges("sel"))
+            text.yview_moveto(1)
+            self.assertGreater(text.yview()[0], 0)
+            if close == "button":
+                dialog.children["close"].invoke()
+            elif close == "escape":
+                text.focus_force()
+                root.update()
+                text.event_generate("<Escape>")
+            else:
+                root.tk.call(dialog.protocol("WM_DELETE_WINDOW"))
+            root.update()
+            self.assertIsNone(root.grab_current())
+            self.assertNotIn("license", root.children)
+            self.assertEqual(prior, body.winfo_geometry())
+            self.assertTrue(self.editor.text().endswith("# draft"))
+
+    def test_sidebar_margin_cancellations(self):
+        root, sidebar = self.root, self.editor.sidebar
+        body = sidebar.viewport.body
+        root.focus_force()
+        root.update()
+        x, y, size = sidebar.click.bounds()
+        x, y = x - body.winfo_rootx(), y - body.winfo_rooty()
+
+        def press(state=1, offset=0, button=1):
+            body.event_generate(f"<ButtonPress-{button}>", x=x + offset, y=y, state=state)
+
+        def release(state=1, offset=0, button=1):
+            body.event_generate(f"<ButtonRelease-{button}>", x=x + offset, y=y, state=state | 0x100)
+            self.assertNotIn("license", root.children)
+            self.assertIsNone(root.grab_current())
+
+        for state in (0, 5, 65, 129, 0x20001, 0x201):
+            press(state)
+            release()
+            press()
+            release(state)
+        for button in (2, 3):
+            press(button=button)
+            release(button=button)
+        press(offset=size)
+        release()
+        press()
+        release(offset=size)
+        for event in ("<KeyRelease-Shift_L>", "<KeyPress-Control_L>", "<FocusOut>", "<Unmap>"):
+            press()
+            self.assertIs(root.grab_current(), body)
+            target = body if event == "<Unmap>" else root
+            target.event_generate(event)
+            release()
+        for offset in (1, size):
+            press()
+            body.event_generate("<Motion>", x=x + offset, y=y, state=257)
+            body.event_generate("<Motion>", x=x, y=y, state=257)
+            release()
+        press()
+        body.event_generate("<Leave>")
+        body.event_generate("<Enter>")
+        release()
+        press()
+        body.grab_release()
+        release()
+        root.geometry("550x320")
+        root.update()
+        sidebar.viewport.canvas.yview_moveto(1)
+        root.update()
+        self.assertIsNone(sidebar.click.bounds())
 
     def test_editing_selection_does_not_activate_until_enter(self):
         editor = self.editor

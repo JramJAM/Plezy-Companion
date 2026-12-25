@@ -2,12 +2,79 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Keep native Windows prompts for System Default and use theme roles for custom prompts."""
+from pathlib import Path
 import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from viewport import Viewport
 from desktop import active_dialog, bind_close, work_area
+
+
+def show_license(owner):
+    """Read the same license in a checkout and in an extracted portable copy."""
+    if "license" in owner.children or owner.tk.call("grab", "current", owner):
+        return
+    folder = Path(__file__).resolve().parent
+    path = (folder.parent if folder.name == "src" else folder) / "LICENSE"
+    try:
+        terms = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        showerror("License unavailable", "Restore the LICENSE file from the original download.", parent=owner)
+        return
+
+    app, colors = owner.appearance, owner.appearance.colors
+    window = app.make(tk.Toplevel, owner, name="license", bg=colors.bg)
+    window.withdraw()
+    window.title(f"{owner.title()} · License")
+    window.transient(owner)
+    scale = round(owner.winfo_fpixels("1i")) / 96
+    left, top, right, bottom = work_area(owner)
+    width = min(round(646 * scale), right - left - 32)
+    height = min(round(520 * scale), bottom - top - 64)
+    window.minsize(min(width, round(380 * scale)), min(height, round(300 * scale)))
+    x = max(left, min(right - width - 16, owner.winfo_rootx() + (owner.winfo_width() - width) // 2))
+    y = max(top, min(bottom - height - 48, owner.winfo_rooty() + (owner.winfo_height() - height) // 2))
+    window.geometry(f"{width}x{height}+{x}+{y}")
+
+    app.make(tk.Label, window, text="License", font=app.typeface(17, bold=True),
+             bg=colors.bg, fg=colors.heading).pack(anchor="w", padx=18, pady=(14, 0))
+    note = app.make(tk.Label, window, text="Copyright © 2026 JramJAM · GPL-3.0-or-later", anchor="w",
+                    justify="left", font=app.typeface(), bg=colors.bg, fg=colors.muted)
+    note.pack(fill="x", padx=18, pady=(2, 12))
+    note.bind("<Configure>", lambda e: note.configure(wraplength=max(1, e.width - 4)))
+    body = app.make(tk.Frame, window, name="body", bg=colors.bg)
+    close = ttk.Button(window, name="close", text="Close", style="Accent.TButton")
+    close.pack(side="bottom", anchor="e", padx=18, pady=14)
+    body.pack(fill="both", expand=True, padx=18)
+    text = app.make(tk.Text, body, name="terms", width=1, height=1, wrap="word", takefocus=True,
+                    bg=colors.input, fg=colors.input_text, highlightbackground=colors.input_border,
+                    relief="flat", padx=10, pady=8)
+    bar = ttk.Scrollbar(body, command=text.yview)
+    text.configure(yscrollcommand=bar.set)
+    bar.pack(side="right", fill="y")
+    text.pack(fill="both", expand=True)
+    text.insert("1.0", terms)
+    text.configure(state="disabled")
+    text.mark_set("insert", "1.0")
+    text.yview_moveto(0)
+
+    def focus_close(event):
+        close.focus_set()
+        return "break"
+
+    def dismiss(event=None):
+        window.tk.call("tk::RestoreFocusGrab", window, text, "withdraw")
+        window.destroy()
+        return "break"
+
+    text.bind("<Tab>", focus_close)
+    close.configure(command=dismiss)
+    bind_close(window, dismiss)
+    window.bind("<Escape>", dismiss)
+    window.deiconify()
+    window.update_idletasks()
+    window.tk.call("tk::SetFocusGrab", window, text)
 
 
 def _prompt(kind, title, message, parent, editing=None):

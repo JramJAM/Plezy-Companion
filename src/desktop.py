@@ -14,7 +14,7 @@ WINDOWS = sys.platform == "win32"
 if WINDOWS:
     from windows import (
         MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MODIFIER_KEYS, RESERVED_HOTKEYS,
-        KeyboardShortcut, PresetHotkeys, VK_F1, close_handle, get_key_state, launch,
+        KeyboardShortcut, PresetHotkeys, VK_F1, caption_icon_center, close_handle, get_key_state, launch,
         plezy_pids, request_close, single_instance, work_area,
     )
     SHORTCUT_SCOPE = "Global"
@@ -41,6 +41,19 @@ else:
     from linux_player import launch, plezy_pids, request_close
     SHORTCUT_SCOPE = "In-app"
     ALT_OR_SUPER = MOD_ALT | MOD_SUPER
+
+    def caption_icon_center(root):
+        # X11 and XWayland window managers can omit or move iconphoto.
+        # The frame extents do not expose a reliable icon position.
+        return None
+
+
+def shift_only(state):
+    # Ignore lock states and the primary button during release.
+    if WINDOWS and (get_key_state(0x5B) < 0 or get_key_state(0x5C) < 0):
+        return False
+    locks = 0x02 | (0x08 | 0x20 if WINDOWS else 0x10)
+    return state & ~(locks | 0x100) == 1
 
 
 def open_folder(value):

@@ -8,7 +8,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from appearance import blend, contrast
-from desktop import WINDOWS
+from desktop import WINDOWS, caption_icon_center, shift_only
+from theme_dialogs import show_license
 from viewport import Viewport
 
 
@@ -94,6 +95,66 @@ def fit_readout(editor):
     label.configure(text=text)
 
 
+class SidebarClick:
+    """Handle the unused top margin without adding a widget or changing traversal."""
+
+    def __init__(self, sidebar):
+        self.sidebar = sidebar
+        self.root = sidebar.editor.root
+        self.body = sidebar.viewport.body
+        self.start = None
+        self.body.bind("<ButtonPress>", self.press, add="+")
+        self.body.bind("<ButtonRelease>", self.release, add="+")
+        for event in ("<Leave>", "<B1-Motion>", "<Unmap>", "<Configure>", "<MouseWheel>"):
+            self.body.bind(event, self.cancel, add="+")
+        for event in ("<KeyPress>", "<KeyRelease>", "<FocusOut>", "<Deactivate>"):
+            self.root.bind(event, self.cancel, add="+")
+
+    def bounds(self):
+        root = self.root
+        x, y = root.winfo_rootx(), root.winfo_rooty()
+        first = self.sidebar.editor.navigation["Select Module"]
+        gap = min(first.winfo_rooty(), self.sidebar.toggle.winfo_rooty()) - y
+        size = min(round(root.winfo_fpixels("1i") / 12), gap)
+        if size <= 0:
+            return None
+        center = caption_icon_center(root)
+        if center is not None:
+            x += max(0, center - size // 2)
+            y += (gap - size) // 2
+        return x, y, size
+
+    def inside(self, event):
+        bounds = self.bounds()
+        if bounds is None:
+            return False
+        x, y, size = bounds
+        return x <= event.x_root < x + size and y <= event.y_root < y + size
+
+    def owns_grab(self):
+        return str(self.root.tk.call("grab", "current", self.root)) == str(self.body)
+
+    def cancel(self, event=None):
+        if self.start is not None:
+            self.start = None
+            if self.owns_grab():
+                self.body.grab_release()
+
+    def press(self, event):
+        self.cancel()
+        if (event.num == 1 and shift_only(event.state) and not event.state & 0x100
+                and not self.root.tk.call("grab", "current", self.root) and self.inside(event)):
+            self.body.grab_set()
+            self.start = event.x_root, event.y_root
+
+    def release(self, event):
+        valid = (self.start == (event.x_root, event.y_root) and event.num == 1
+                 and self.owns_grab() and shift_only(event.state) and self.inside(event))
+        self.cancel()
+        if valid:
+            show_license(self.root)
+
+
 class Sidebar:
     """Use the same focusable buttons and commands at both widths."""
 
@@ -144,6 +205,7 @@ class Sidebar:
             for event in ("<Enter>", "<FocusIn>", "<Leave>", "<FocusOut>"):
                 button.bind(event, self.hint)
         self.layout()
+        self.click = SidebarClick(self)
         app.root.bind("<<AppearanceChanged>>", self.layout, add="+")
         app.root.bind("<Configure>", self.resize, add="+")
         startup_menu(editor, options)
