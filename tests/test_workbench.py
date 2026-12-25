@@ -46,7 +46,7 @@ class WorkbenchTests(unittest.TestCase):
                 sidebar.toggle.invoke()
             root.update()
             x, y, size = sidebar.click.bounds()
-            self.assertEqual(size, min(14, round(root.winfo_fpixels("1i") / 12)))
+            self.assertEqual(size, round(root.winfo_fpixels("1i") / 12))
             for dx in (0, size - 1):
                 for dy in (0, size - 1):
                     self.assertIs(root.winfo_containing(x + dx, y + dy), body)
@@ -119,13 +119,13 @@ class WorkbenchTests(unittest.TestCase):
             target = body if event == "<Unmap>" else root
             target.event_generate(event)
             release()
-        for offset in (1, size):
+        for offset in (size - 1, size):
             press()
             body.event_generate("<Motion>", x=x + offset, y=y, state=257)
             body.event_generate("<Motion>", x=x, y=y, state=257)
             release()
         press()
-        body.event_generate("<Leave>")
+        body.event_generate("<Leave>", x=-1, y=0)
         body.event_generate("<Enter>")
         release()
         press()
@@ -135,7 +135,7 @@ class WorkbenchTests(unittest.TestCase):
         root.update()
         sidebar.viewport.canvas.yview_moveto(1)
         root.update()
-        self.assertIsNone(sidebar.click.bounds())
+        self.assertEqual(sidebar.click.bounds(), (root.winfo_rootx(), root.winfo_rooty(), size))
 
     def test_editing_selection_does_not_activate_until_enter(self):
         editor = self.editor

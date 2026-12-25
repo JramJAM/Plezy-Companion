@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from appearance import blend, contrast
-from desktop import WINDOWS, caption_icon_center, shift_only
+from desktop import WINDOWS, shift_only
 from theme_dialogs import show_license
 from viewport import Viewport
 
@@ -96,63 +96,84 @@ def fit_readout(editor):
 
 
 class SidebarClick:
-    """Handle the unused top margin without adding a widget or changing traversal."""
+    """Route the client corner before a scrolled control can handle the press."""
 
     def __init__(self, sidebar):
-        self.sidebar = sidebar
         self.root = sidebar.editor.root
-        self.body = sidebar.viewport.body
-        self.start = None
-        self.body.bind("<ButtonPress>", self.press, add="+")
-        self.body.bind("<ButtonRelease>", self.release, add="+")
-        for event in ("<Leave>", "<B1-Motion>", "<Unmap>", "<Configure>", "<MouseWheel>"):
-            self.body.bind(event, self.cancel, add="+")
-        for event in ("<KeyPress>", "<KeyRelease>", "<FocusOut>", "<Deactivate>"):
+        self.capture = None
+        tag = "CompanionCorner"
+        widgets = [sidebar.viewport.shell]
+        self.root.bindtags((tag, *self.root.bindtags()))
+        while widgets:
+            widget = widgets.pop()
+            widget.bindtags((tag, *widget.bindtags()))
+            widgets.extend(widget.winfo_children())
+        for event, callback in (("<ButtonPress>", self.press), ("<ButtonRelease>", self.release),
+                                ("<Motion>", self.motion), ("<Leave>", self.leave)):
+            self.root.bind_class(tag, event, callback)
+        self.root.bind("<KeyPress>", self.key_press, add="+")
+        for event in ("<KeyRelease>", "<FocusOut>", "<Deactivate>", "<MouseWheel>"):
             self.root.bind(event, self.cancel, add="+")
+        self.root.bind("<Unmap>", self.unmap, add="+")
 
     def bounds(self):
         root = self.root
-        x, y = root.winfo_rootx(), root.winfo_rooty()
-        first = self.sidebar.editor.navigation["Select Module"]
-        gap = min(first.winfo_rooty(), self.sidebar.toggle.winfo_rooty()) - y
-        size = min(round(root.winfo_fpixels("1i") / 12), gap)
-        if size <= 0:
-            return None
-        center = caption_icon_center(root)
-        if center is not None:
-            x += max(0, center - size // 2)
-            y += (gap - size) // 2
-        return x, y, size
+        return root.winfo_rootx(), root.winfo_rooty(), round(root.winfo_fpixels("1i") / 12)
 
     def inside(self, event):
-        bounds = self.bounds()
-        if bounds is None:
-            return False
-        x, y, size = bounds
+        x, y, size = self.bounds()
         return x <= event.x_root < x + size and y <= event.y_root < y + size
 
     def owns_grab(self):
-        return str(self.root.tk.call("grab", "current", self.root)) == str(self.body)
+        return str(self.root.tk.call("grab", "current", self.root)) == str(self.capture)
 
     def cancel(self, event=None):
-        if self.start is not None:
-            self.start = None
+        if self.capture is not None:
             if self.owns_grab():
-                self.body.grab_release()
+                self.capture.grab_release()
+            self.capture = None
+
+    def key_press(self, event):
+        if event.keysym not in ("Shift_L", "Shift_R"):
+            self.cancel()
+
+    def unmap(self, event):
+        if event.widget in (self.root, self.capture):
+            self.cancel()
+
+    def leave(self, event):
+        if self.capture is not None and (event.widget is self.root or not self.inside(event)):
+            self.cancel()
 
     def press(self, event):
         self.cancel()
         if (event.num == 1 and shift_only(event.state) and not event.state & 0x100
-                and not self.root.tk.call("grab", "current", self.root) and self.inside(event)):
-            self.body.grab_set()
+                and self.inside(event) and not self.root.tk.call("grab", "current", self.root)):
+            event.widget.grab_set()
+            self.capture = event.widget
             self.start = event.x_root, event.y_root
+            return "break"
+
+    def valid(self, event):
+        # A final motion can arrive with Button1 already clear. Allow normal
+        # pointer jitter up to the drag threshold, even on that last motion.
+        threshold = round(self.root.winfo_fpixels("1i") / 24)
+        dx, dy = event.x_root - self.start[0], event.y_root - self.start[1]
+        return (max(abs(dx), abs(dy)) < threshold and self.inside(event)
+                and shift_only(event.state) and self.owns_grab())
+
+    def motion(self, event):
+        if self.capture is not None and not self.valid(event):
+            self.cancel()
 
     def release(self, event):
-        valid = (self.start == (event.x_root, event.y_root) and event.num == 1
-                 and self.owns_grab() and shift_only(event.state) and self.inside(event))
+        if self.capture is None:
+            return
+        valid = event.num == 1 and self.valid(event)
         self.cancel()
         if valid:
             show_license(self.root)
+        return "break"
 
 
 class Sidebar:
