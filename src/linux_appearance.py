@@ -5,6 +5,8 @@
 import os
 import tkinter as tk
 
+from linux_desktop import native_wayland
+
 SYMBOL_FAMILY = "DejaVu Sans"
 SYSTEM_NAME = "your desktop"
 
@@ -22,7 +24,8 @@ class AppearanceNotifications:
 
 def frame(app, window):
     # Let the window manager provide decorations, using the proper dialog role.
-    if isinstance(window, tk.Toplevel) and window.transient() and not window.overrideredirect():
+    if (isinstance(window, tk.Toplevel) and not native_wayland(window)
+            and window.transient() and not window.overrideredirect()):
         window.attributes("-type", "dialog")
 
 

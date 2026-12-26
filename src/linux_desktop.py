@@ -8,7 +8,6 @@ import hashlib
 import os
 import socket
 import struct
-import tkinter as tk
 
 
 def configure_editing(root):
@@ -30,6 +29,8 @@ def configure_editing(root):
 
 
 def paste_selection(event):
+    import tkinter as tk
+
     widget = event.widget
     multiline = isinstance(widget, tk.Text)
     selected = widget.tag_ranges("sel") if multiline else widget.selection_present()
@@ -54,9 +55,36 @@ def paste_selection(event):
     return "break"
 
 
+def native_wayland(window):
+    # WAYLAND_DISPLAY can be present even when Tk is using XWayland.
+    return window.tk.call("tk", "windowingsystem") == "wayland"
+
+
+def _wslg_display():
+    # WSL can also use a separate X server or a disposable test display.
+    if os.getenv("DISPLAY") not in (":0", ":0.0"):
+        return False
+    try:
+        return os.path.samefile("/tmp/.X11-unix/X0", "/mnt/wslg/.X11-unix/X0")
+    except OSError:
+        return False
+
+
 def manage_switcher(root, window):
     """Let editor dialogs take precedence over the always-on-top switcher."""
-    window.attributes("-type", "utility")
+    import tkinter as tk
+
+    # Native Wayland has no global stacking order or always-on-top request.
+    if native_wayland(window):
+        return
+    window.attributes("-topmost", True)
+    if _wslg_display():
+        # WSLg can map utility windows at the Windows minimized position
+        # (-32000, -32000). Give the first normal window a visible origin.
+        left, top, _, _ = work_area(root)
+        window.geometry(f"+{left + 32}+{top + 32}")
+    else:
+        window.attributes("-type", "utility")
     pinned = True
     pending = None
 
@@ -115,10 +143,14 @@ def nearest_area(areas, rect):
 
 
 def work_area(window, rect=None):
+    screen = (0, 0, window.winfo_screenwidth(), window.winfo_screenheight())
+    if native_wayland(window):
+        # Use Tk's logical screen size. GTK's scaled monitor coordinates
+        # cannot locate a surface positioned by the compositor.
+        return screen
     if rect is None:
         x, y = window.winfo_rootx(), window.winfo_rooty()
         rect = x, y, x + window.winfo_width(), y + window.winfo_height()
-    screen = (0, 0, window.winfo_screenwidth(), window.winfo_screenheight())
     try:
         import gi
         gi.require_version("Gdk", "3.0")
@@ -269,6 +301,8 @@ def send_shortcut(slot):
 
 def listen(server, editor):
     """Route custom GNOME shortcuts through the same active-video checks."""
+    import tkinter as tk
+
     def receive(*_):
         size = struct.calcsize("3i")
         try:

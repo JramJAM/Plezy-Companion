@@ -108,7 +108,10 @@ class AppearanceTests(unittest.TestCase):
                 sw.open_key_recorder()
                 dialog = sw.key_recorder.window
                 combo = editor.default_picker
-                popup = str(root.tk.call("ttk::combobox::PopdownWindow", combo)) + ".f.l"
+                wayland = root.tk.call("tk", "windowingsystem") == "wayland"
+                popup = str(root.tk.call("ttk::combobox::PopdownWindow", combo))
+                if not wayland:
+                    popup += ".f.l"
                 style = ttk.Style(root)
                 def wait_for_appearance(resources):
                     provider.return_value = resources
@@ -164,7 +167,9 @@ class AppearanceTests(unittest.TestCase):
                     self.assertEqual(str(combo["font"]), str(editor.appearance.typeface()))
                     self.assertEqual(editor.config["selectforeground"], colors.selected)
                     self.assertEqual(sw.key_recorder.keys.winfo_children()[0]["foreground"], colors.input_text)
-                    self.assertEqual(root.tk.call(popup, "cget", "-background"), colors.input)
+                    self.assertEqual(str(root.tk.call(popup, "cget", "-background")), colors.input)
+                    selected = "-activeforeground" if wayland else "-selectforeground"
+                    self.assertEqual(str(root.tk.call(popup, "cget", selected)), colors.selected)
                     self.assertEqual(style.lookup("Treeview", "foreground", ["selected"]), colors.selected)
                     self.assertEqual(style.lookup("Accent.TButton", "background"), colors.button)
                     self.assertIn("# unfinished", editor.text())
@@ -244,7 +249,8 @@ class AppearanceTests(unittest.TestCase):
                 self.assertEqual(sw.window.attributes("-alpha"), 1)
                 transition(dark)
                 self.assertFalse(button.instate(["disabled"]))
-                self.assertAlmostEqual(sw.window.attributes("-alpha"), .65, places=2)
+                self.assertAlmostEqual(sw.window.attributes("-alpha"), 1 if wayland else .65, places=2)
+                self.assertEqual(sw.opacity.get(), 65)
                 sw.finish_key_recorder(False)
                 sw.set_compact(True)
                 saved = json.loads(journal.read_text())

@@ -24,7 +24,7 @@ if sys.platform.startswith("linux"):
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux desktop")
 class DesktopTests(unittest.TestCase):
-    def test_select_all_and_replace_on_x11(self):
+    def test_select_all_and_replace(self):
         root = tk.Tk()
         self.addCleanup(root.destroy)
         text = tk.Text(root, undo=True, exportselection=False)
@@ -100,6 +100,65 @@ class DesktopTests(unittest.TestCase):
         root.state.return_value = "iconic"
         self.assertIsNone(window_bounds(root))
 
+    def test_wayland_restores_size_and_preserves_the_x11_position(self):
+        from desktop import restore_window, window_bounds
+
+        root = Mock()
+        root.tk.call.return_value = "wayland"
+        root.winfo_screenwidth.return_value, root.winfo_screenheight.return_value = 1280, 800
+        root.state.return_value = "normal"
+        root.attributes.return_value = 0
+        root.winfo_width.return_value, root.winfo_height.return_value = 800, 580
+        saved = [1300, 210, 1450, 900]
+        restore_window(root, saved)
+        root.geometry.assert_called_once_with("1248x736")
+        self.assertEqual(window_bounds(root, saved), [1300, 210, 800, 580])
+        self.assertEqual(window_bounds(root, ["bad"]), [0, 0, 800, 580])
+        root.winfo_x.assert_not_called()
+        root.winfo_rootx.assert_not_called()
+        root.attributes.return_value = 1
+        self.assertIsNone(window_bounds(root, saved))
+
+    def test_switcher_uses_tk_backend_even_in_a_mixed_session(self):
+        from switcher import FloatingSwitcher
+
+        root, window = Mock(), Mock()
+        switcher = Mock(window=window)
+        switcher.opacity.get.return_value = 68
+        switcher.appearance.resources.transparent = True
+        switcher.appearance.resources.high_contrast = False
+        with patch.dict(os.environ, WAYLAND_DISPLAY="wayland-1", DISPLAY=":1"):
+            window.tk.call.return_value = "wayland"
+            desktop.manage_switcher(root, window)
+            FloatingSwitcher.apply_opacity(switcher)
+            window.attributes.assert_not_called()
+            root.bind_all.assert_not_called()
+            switcher.opacity_slider.configure.assert_called_with(state="disabled")
+            switcher.opacity_percent.configure.assert_called_with(text="100%")
+            switcher.opacity.set.assert_not_called()
+
+            window.tk.call.return_value = "x11"
+            desktop.manage_switcher(root, window)
+            FloatingSwitcher.apply_opacity(switcher)
+            window.attributes.assert_any_call("-topmost", True)
+            window.attributes.assert_any_call("-type", "utility")
+            window.attributes.assert_any_call("-alpha", .68)
+            switcher.opacity_slider.configure.assert_called_with(state="normal")
+
+    def test_only_the_wslg_x_server_needs_normal_switcher_placement(self):
+        root, window = Mock(), Mock()
+        window.tk.call.return_value = "x11"
+        with (patch.dict(os.environ, DISPLAY=":0"), patch("os.path.samefile", return_value=True) as same,
+              patch.object(desktop, "work_area", return_value=(1280, 24, 2560, 800))):
+            desktop.manage_switcher(root, window)
+            window.attributes.assert_called_once_with("-topmost", True)
+            window.geometry.assert_called_once_with("+1312+56")
+            same.return_value = False
+            window.reset_mock()
+            desktop.manage_switcher(root, window)
+            window.attributes.assert_any_call("-type", "utility")
+            window.geometry.assert_not_called()
+
     def test_nearest_monitor(self):
         a = 0, 24, 1200, 800
         b = 1200, 0, 3000, 1000
@@ -138,6 +197,18 @@ class DesktopTests(unittest.TestCase):
                 root.tk.deletefilehandler(server)
             with desktop.single_instance() as reopened:
                 self.assertIsNotNone(reopened)
+
+    def test_shortcut_commands_do_not_need_tk_or_a_display(self):
+        with (patch.object(linux_start, "load_tk") as load_tk, patch.object(desktop, "send_shortcut") as send,
+              patch.dict(os.environ, DISPLAY="", WAYLAND_DISPLAY=""), patch.object(sys, "path", sys.path.copy())):
+            linux_start.main(["--compare"])
+            send.assert_called_once_with(7)
+            linux_start.main(["--favorite", "2"])
+            send.assert_called_with(2)
+            with self.assertRaises(ValueError):
+                linux_start.main(["--favorite", "0"])
+            self.assertEqual(send.call_count, 2)
+            load_tk.assert_not_called()
 
     def test_record_and_restore(self):
         event = SimpleNamespace(keysym="a", state=4 | 2 | 8)
@@ -191,7 +262,8 @@ class DesktopTests(unittest.TestCase):
             launcher = Path(tmp) / 'Film été $1 50% "new".sh'
             launcher.touch(mode=0o700)
             entry = Path(tmp) / "example.desktop"
-            with patch.object(linux_start, "LAUNCHER", launcher), patch.object(linux_start, "MENU", entry):
+            with (patch.object(linux_start, "LAUNCHER", launcher), patch.object(linux_start, "MENU", entry),
+                  patch.dict(os.environ, JAM_PLEZY_PYTHON="")):
                 linux_start.menu()
                 self.assertIn('50%%', entry.read_text())
                 self.assertIn('Exec=/bin/sh "', entry.read_text())
@@ -202,6 +274,16 @@ class DesktopTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     linux_start.menu(remove=True)
                 self.assertEqual(entry.read_text(), "other")
+
+    def test_menu_preserves_selected_tk_interpreter(self):
+        with patch.dict(os.environ, JAM_PLEZY_PYTHON="/opt/Test Tk 100%/bin/python3"):
+            self.assertIn('Exec=/usr/bin/env "JAM_PLEZY_PYTHON=/opt/Test Tk 100%%/bin/python3" /bin/sh "',
+                          linux_start.menu_entry())
+            with patch("linux_start.importlib.util.find_spec", return_value=None), self.assertRaises(ValueError):
+                linux_start.load_tk()
+        with patch.dict(os.environ, JAM_PLEZY_PYTHON="/opt/tk\nother"):
+            with self.assertRaises(ValueError):
+                linux_start.menu_entry()
 
     def test_gnome_recognizes_launcher_in_percent_path(self):
         try:

@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import tkinter as tk
 from tkinter import ttk
 import unittest
@@ -61,6 +62,15 @@ class ThemeTests(unittest.TestCase):
             editor.show("current")  # Drop only this fixture's unsaved draft.
             editor.close()
             editor.pool.shutdown(wait=True)
+
+    def assert_focus_returned(self, button):
+        # Reactivation of the owner after a modal closes is asynchronous.
+        deadline = time.monotonic() + 1
+        button.update()
+        while button.focus_get() is None and time.monotonic() < deadline:
+            button.after(10)
+            button.update()
+        self.assertIs(button.focus_get(), button)
 
     def test_imported_colors_and_contrast(self):
         items = samples()
@@ -159,7 +169,13 @@ class ThemeTests(unittest.TestCase):
                 top = widget.winfo_rooty() - canvas.winfo_rooty()
                 self.assertGreaterEqual(left, 0)
                 self.assertGreaterEqual(top, 0)
-                self.assertLessEqual(left + widget.winfo_width(), canvas.winfo_width())
+                if widget.winfo_width() > canvas.winfo_width():
+                    # Some large fonts make Apply wider than the entire view.
+                    # Focus reveals its leading edge with a four-pixel inset.
+                    self.assertLessEqual(left, 4)
+                    self.assertLess(canvas.xview()[1], 1)
+                else:
+                    self.assertLessEqual(left + widget.winfo_width(), canvas.winfo_width())
                 self.assertLessEqual(top + widget.winfo_height(), canvas.winfo_height())
 
             editor.open_page("Conf Control")
@@ -188,8 +204,12 @@ class ThemeTests(unittest.TestCase):
                 sw = editor.switcher
                 self.assertLess(sw.window.winfo_height(), 490)
                 self.assertTrue(sw.viewport.vertical.winfo_ismapped())
-                check_focus(sw.opacity_slider, sw.viewport.canvas)
-                self.assertTrue(root.tk.call("tk::FocusOK", sw.opacity_slider))
+                if root.tk.call("tk", "windowingsystem") == "wayland":
+                    self.assertEqual(str(sw.opacity_slider["state"]), "disabled")
+                    check_focus(sw.collapse, sw.viewport.canvas)
+                else:
+                    check_focus(sw.opacity_slider, sw.viewport.canvas)
+                    self.assertTrue(root.tk.call("tk::FocusOK", sw.opacity_slider))
                 sw.opacity_slider.configure(state="disabled")
                 self.assertFalse(root.tk.call("tk::FocusOK", sw.opacity_slider))
                 sw.apply_opacity()
@@ -248,8 +268,7 @@ class ThemeTests(unittest.TestCase):
                     root.update()
                     self.assertEqual(list(editor.theme_picker.cards), [None, *editor.appearance.themes])
                     editor.theme_picker.done.invoke()
-                    root.update()
-                    self.assertIs(root.focus_get(), button)
+                    self.assert_focus_returned(button)
             self.assertFalse(self.journal.exists())
 
     def test_picker_keyboard_applies_immediately_and_keeps_selection(self):
@@ -272,7 +291,7 @@ class ThemeTests(unittest.TestCase):
             editor.root.update()
             self.assertIsNone(editor.theme_picker)
             self.assertIsNone(editor.root.grab_current())
-            self.assertIs(editor.root.focus_get(), editor.theme_button)
+            self.assert_focus_returned(editor.theme_button)
             self.assertEqual(json.loads(self.journal.read_bytes())["appearance_theme"], keys[-1])
             editor.open_themes()
             editor.root.update()
@@ -521,7 +540,9 @@ class ThemeTests(unittest.TestCase):
             sw = editor.switcher
             editor.open_page("Conf Control")
             editor.config.insert("end", "# unfinished")
-            popup = str(root.tk.call("ttk::combobox::PopdownWindow", editor.default_picker)) + ".f.l"
+            popup = str(root.tk.call("ttk::combobox::PopdownWindow", editor.default_picker))
+            if root.tk.call("tk", "windowingsystem") != "wayland":
+                popup += ".f.l"
             editor.theme_button.invoke()
             picker = editor.theme_picker
             root.update()
@@ -554,7 +575,7 @@ class ThemeTests(unittest.TestCase):
                         self.assertEqual(widget["bg"], r["appBackground"])
                     self.assertEqual(editor.config["bg"], r["inputBackground"])
                     self.assertEqual(editor.config["fg"], r["inputText"])
-                    self.assertEqual(root.tk.call(popup, "cget", "-background"), r["inputBackground"])
+                    self.assertEqual(str(root.tk.call(popup, "cget", "-background")), r["inputBackground"])
                     self.assertIn("# unfinished", editor.text())
                     self.assertEqual(str(editor.preset_tree.tag_configure("even", "background")), r["surface"])
                     self.assertEqual(str(editor.preset_tree.tag_configure("odd", "background")), r["alternateSurface"])
@@ -684,16 +705,21 @@ class ThemeTests(unittest.TestCase):
             editor.open_switcher()
             window = editor.switcher.window
             root.update()
-            x = root.winfo_rootx() + (root.winfo_width() - window.winfo_width()) // 2
-            y = root.winfo_rooty() + (root.winfo_height() - window.winfo_height()) // 2
-            window.geometry(f"+{x}+{max(0, y)}")
-            root.update()
+            wayland = root.tk.call("tk", "windowingsystem") == "wayland"
+            if not wayland:
+                x = root.winfo_rootx() + (root.winfo_width() - window.winfo_width()) // 2
+                y = root.winfo_rooty() + (root.winfo_height() - window.winfo_height()) // 2
+                window.geometry(f"+{x}+{max(0, y)}")
+                root.update()
 
             def dismiss():
                 dialog = root.grab_current()
                 try:
                     self.assertEqual(str(dialog.transient()), str(editor.theme_picker.window))
-                    self.assertEqual(pin_changes(), [False])
+                    self.assertEqual(pin_changes(), [] if wayland else [False])
+                    if wayland:
+                        self.assertTrue(dialog.winfo_viewable())
+                        return
                     hit = root.winfo_containing(dialog.winfo_rootx() + dialog.winfo_width() // 2,
                                                 dialog.winfo_rooty() + dialog.winfo_height() // 2)
                     self.assertIs(hit.winfo_toplevel(), dialog)
@@ -711,10 +737,10 @@ class ThemeTests(unittest.TestCase):
                 with patch.object(editor.store, "set_theme", side_effect=OSError("fixture")):
                     editor.select_theme(next(iter(editor.appearance.themes)))
                 root.update()
-                self.assertEqual(pin_changes(), [False])
+                self.assertEqual(pin_changes(), [] if wayland else [False])
                 editor.theme_picker.close()
                 root.update()
-                self.assertEqual(pin_changes(), [False, True])
+                self.assertEqual(pin_changes(), [] if wayland else [False, True])
 
                 self.assertIsNone(root.grab_current())
 
@@ -777,17 +803,26 @@ class ThemeTests(unittest.TestCase):
                     yield from buttons(child)
 
             def switch(choice):
-                def respond():
+                def respond(attempt=0):
                     dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+                    # A compositor can finish mapping the prompt after the
+                    # first timer fires, especially with software rendering.
+                    prompt = root.grab_current()
+                    if attempt < 100 and (not prompt or not prompt.winfo_viewable()):
+                        root.after(30, respond, attempt + 1)
+                        return
                     try:
-                        prompt = root.grab_current()
                         self.assertEqual([w for w in dialogs if w.winfo_viewable()], [prompt])
                         self.assertEqual(prompt.title(), "Unsaved edits")
                         self.assertEqual(str(prompt.transient()), str(root))
                         button = next(b for b in buttons(prompt) if b["text"] == choice)
-                        hit = root.winfo_containing(button.winfo_rootx() + button.winfo_width() // 2,
-                                                    button.winfo_rooty() + button.winfo_height() // 2)
-                        self.assertIs(hit, button)
+                        if root.tk.call("tk", "windowingsystem") == "wayland":
+                            self.assertTrue(button.winfo_viewable())
+                            self.assertIs(button.winfo_toplevel(), prompt)
+                        else:
+                            hit = root.winfo_containing(button.winfo_rootx() + button.winfo_width() // 2,
+                                                        button.winfo_rooty() + button.winfo_height() // 2)
+                            self.assertIs(hit, button)
                         button.invoke()
                     finally:
                         for dialog in dialogs:
@@ -795,7 +830,7 @@ class ThemeTests(unittest.TestCase):
                                 dialog.destroy()
 
                 box = editor.preset_tree
-                root.after(150, respond)
+                root.after(400 if root.tk.call("tk", "windowingsystem") == "wayland" else 150, respond)
                 box.selection_set("1")
                 root.update()
                 self.assertIsNone(root.grab_current())

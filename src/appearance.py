@@ -8,7 +8,7 @@ import weakref
 import tkinter as tk
 from tkinter import font, ttk
 
-from desktop import ALT_OR_SUPER
+from desktop import ALT_OR_SUPER, native_wayland
 from theme_library import TOKENS, load_themes
 
 if sys.platform == "win32":
@@ -260,12 +260,16 @@ class Appearance:
                         upperbordercolor=colors.input_border, lowerbordercolor=colors.input_border)
         style.map("TCheckbutton", indicatorbackground=[("selected", colors.select)],
                   indicatorforeground=[("selected", colors.selected)])
-        for pattern in ("*TEntry.font", "*TCombobox.font", "*TCombobox*Listbox.font"):
+        # Tk Wayland posts a Menu directly. X11 and Windows use a Listbox
+        # inside a popdown window. Set defaults before either is created.
+        popup, highlight = ("Menu", "active") if native_wayland(root) else ("Listbox", "select")
+        prefix = f"*TCombobox*{popup}."
+        for pattern in ("*TEntry.font", "*TCombobox.font", prefix + "font"):
             root.option_add(pattern, self.typeface())
-        root.option_add("*TCombobox*Listbox.background", colors.input)
-        root.option_add("*TCombobox*Listbox.foreground", colors.input_text)
-        root.option_add("*TCombobox*Listbox.selectBackground", colors.select)
-        root.option_add("*TCombobox*Listbox.selectForeground", colors.selected)
+        root.option_add(prefix + "background", colors.input)
+        root.option_add(prefix + "foreground", colors.input_text)
+        root.option_add(prefix + highlight + "Background", colors.select)
+        root.option_add(prefix + highlight + "Foreground", colors.selected)
         for orientation in ("Vertical", "Horizontal"):
             scrollbar = orientation + ".TScrollbar"
             style.configure(scrollbar, background=colors.strong, troughcolor=colors.input, bordercolor=colors.input,
@@ -390,10 +394,12 @@ class Appearance:
             desktop_style.frame(self, node)
             node.event_generate("<<AppearanceChanged>>")
         if isinstance(node, ttk.Combobox):
-            popup = str(node) + ".popdown.f.l"
+            menu = native_wayland(node)
+            popup = str(node) + (".popdown" if menu else ".popdown.f.l")
             if node.tk.call("winfo", "exists", popup):
                 colors = self.colors
+                highlight = "-active" if menu else "-select"
                 node.tk.call(popup, "configure", "-background", colors.input, "-foreground", colors.input_text,
-                             "-selectbackground", colors.select, "-selectforeground", colors.selected)
+                             highlight + "background", colors.select, highlight + "foreground", colors.selected)
         for child in node.winfo_children():
             self.refresh_windows(child)

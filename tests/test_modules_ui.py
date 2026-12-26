@@ -473,6 +473,12 @@ class ModuleTests(unittest.TestCase):
         self.assertFalse(self.store.organizer)
         view.destination.set(str(dest))
         pipe = FixturePipe(source)
+        # Playback polling is disabled in this fixture. Keep the wall clock
+        # near the sample while the real monotonic move delay still elapses.
+        watcher_time = patch("organizer.time", wraps=time)
+        clock = watcher_time.start()
+        self.addCleanup(watcher_time.stop)
+        clock.time_ns.return_value = editor.video_sample + 100_000_000
         with (patch.object(editor.player, "capture_context", return_value=("sample", "id", "Rain")),
               patch("organizer.Pipe", return_value=pipe)):
             view.toggle.invoke()
@@ -481,7 +487,9 @@ class ModuleTests(unittest.TestCase):
         self.assertFalse(Store(self.store.preferences, self.store.journal, set).launch_options.get("start_screenshot_watching"))
         editor.open_page("Conf Control")
         shot = source / "mpv-shot0001.png"
-        write_capture(shot)
+        clock.time_ns.return_value += 500_000_000
+        with patch("test_organizer.time", clock):
+            write_capture(shot)
         pipe.confirm(shot)
         self.wait_for_organizer(lambda: "1 moved" in view.status["text"])
         self.assertEqual((dest / "Rain" / shot.name).read_bytes(), PNG)

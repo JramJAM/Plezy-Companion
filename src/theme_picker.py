@@ -10,7 +10,7 @@ import theme_dialogs as dialogs
 from theme_library import read_import, load_themes
 from workbench import MODULES, PATHS, module_icon, rounded
 from viewport import AutoScrollbar, wheel_steps
-from desktop import WINDOWS, bind_close, work_area
+from desktop import WINDOWS, bind_close, native_wayland, work_area
 
 
 def symbol(canvas, name, left, center, size, color):
@@ -134,7 +134,7 @@ class ThemePicker:
         height = min(round((820 if self.app.themes else 330) * scale), bottom - top - 72)
         x = max(left, min(right - width, root.winfo_rootx() + (root.winfo_width() - width) // 2))
         y = max(top + 32, min(bottom - height, root.winfo_rooty() + (root.winfo_height() - height) // 2))
-        self.window.geometry(f"{width}x{height}+{x}+{y}")
+        self.window.geometry(f"{width}x{height}" if native_wayland(root) else f"{width}x{height}+{x}+{y}")
 
     def build_cards(self):
         app, editor = self.app, self.editor
@@ -195,7 +195,13 @@ class ThemePicker:
         if self.editor.theme_picker is self:
             self.editor.theme_picker = None
         self.window.destroy()
-        self.editor.theme_button.focus_set()
+        button = self.editor.theme_button
+        if native_wayland(button):
+            # Destroying the picker clears Tk's keyboard focus. Restore the
+            # widget within Companion while the compositor activates its owner.
+            button.focus_force()
+        else:
+            button.focus_set()
 
     def activate(self, event):
         self.choose(event.widget)

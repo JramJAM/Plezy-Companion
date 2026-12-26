@@ -32,6 +32,22 @@ python3 -I -B -c 'import sys,unittest; sys.path.insert(0,"src"); import linux_st
 
 Use a disposable X11 display for unattended UI tests. Check a real Wayland session with XWayland separately. Use process-local GTK_THEME and GSETTINGS_BACKEND=memory for appearance simulations. The full Git suite exercises configurable Git hooks in temporary copies and needs Git 2.56 or compatible. Linux owner synchronization continues to use the shared helper and standard hooks. Run the extra profile checks in AGENTS.md as well.
 
+### Native Wayland preview
+
+The launcher defaults to `/usr/bin/python3`. Most distribution builds of Tk use X11 and need XWayland on a Wayland desktop. To try the same editor on native Wayland, set `JAM_PLEZY_PYTHON` to the absolute path of a Python interpreter linked to [Tk built with Wayland support](https://github.com/tcltk/tk/blob/main/wayland/README). This is an experimental Tk build. The optional private Tk 8.6 installer supplies only the X11 backend.
+
+Use the disposable fixture described below. Check the backend with the same interpreter, then run the launcher without an X display.
+
+```sh
+export JAM_PLEZY_PYTHON=/opt/wayland-python/bin/python3
+env -u DISPLAY "$JAM_PLEZY_PYTHON" -I -B -c 'import tkinter as tk; root = tk.Tk(); print(root.tk.call("tk", "windowingsystem")); root.destroy()'
+env -u DISPLAY "./JAM Plezy Companion.sh" --fixture "$folder/prefs.json" "$folder/changes.json"
+```
+
+The probe should print `wayland`. A Wayland session or Wayland GTK theme provider alone does not establish which backend draws the editor. Running `--setup` remembers the chosen interpreter in the menu entry. Unset `JAM_PLEZY_PYTHON` and repeat setup to return to the default.
+
+On native Wayland the compositor places and stacks windows. Companion restores the editor size, keeps the last X11 position for future X11 sessions, and leaves the switcher opaque without changing its saved opacity. Check both switcher layouts, focused shortcuts, modal dialogs and the desktop shortcut commands separately. The compositor may keep fullscreen video above the switcher.
+
 ### Linux integration boundaries
 
 - [Flutter’s Linux path provider](https://github.com/flutter/packages/blob/main/packages/path_provider/path_provider_linux/lib/src/path_provider_linux.dart) uses the application ID and supports older executable-name folders. Check [Plezy’s player settings](https://github.com/edde746/plezy/blob/2.26.0/lib/screens/video_player_screen.dart) and [Linux runner](https://github.com/edde746/plezy/blob/2.26.0/linux/runner/my_application.cc) before changing profile selection or video options. For nonstandard installations set JAM_PLEZY_PREFERENCES to the absolute preferences filename and JAM_PLEZY_EXECUTABLE to the launcher path or `flatpak`. Test with synthetic settings only.

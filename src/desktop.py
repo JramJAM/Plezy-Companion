@@ -20,6 +20,9 @@ if WINDOWS:
     SHORTCUT_SCOPE = "Global"
     ALT_OR_SUPER = 0x20000
 
+    def native_wayland(window):
+        return False
+
     def favorite_key(slot):
         return VK_F1 + slot - 1
 
@@ -36,7 +39,8 @@ if WINDOWS:
 else:
     from linux_desktop import (
         MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_SUPER, MODIFIER_KEYS, RESERVED_HOTKEYS, KeyboardShortcut,
-        PresetHotkeys, close_handle, current_grab, favorite_key, recorded_key, single_instance, work_area,
+        PresetHotkeys, close_handle, current_grab, favorite_key, native_wayland, recorded_key, single_instance,
+        work_area,
     )
     from linux_player import launch, plezy_pids, request_close
     SHORTCUT_SCOPE = "In-app"
@@ -92,15 +96,27 @@ def bind_close(window, close):
     window.protocol("WM_DELETE_WINDOW", close if WINDOWS else request)
 
 
-def window_bounds(root):
+def _valid_bounds(saved):
+    return (isinstance(saved, list) and len(saved) == 4
+            and all(type(n) is int and abs(n) < 100000 for n in saved)
+            and saved[2] > 0 and saved[3] > 0)
+
+
+def window_bounds(root, saved=None):
     if root.state() != "normal" or not root.winfo_ismapped():
         return None
-    x, y = root.winfo_x(), root.winfo_y()
     if not WINDOWS:
-        # On X11 maximized windows still report a normal state. Tk's geometry
-        # uses frame coordinates, while winfo_y includes the title bar.
         if root.attributes("-zoomed") or root.attributes("-fullscreen"):
             return None
+        # The compositor owns placement. Preserve the last X11 position
+        # if this profile is also used in an X11 or XWayland session.
+        if native_wayland(root):
+            position = saved[:2] if _valid_bounds(saved) else [0, 0]
+            return [*position, root.winfo_width(), root.winfo_height()]
+    x, y = root.winfo_x(), root.winfo_y()
+    if not WINDOWS:
+        # On X11 Tk's geometry uses frame coordinates, while winfo_y
+        # includes the title bar.
         position = re.fullmatch(r"\d+x\d+\+(-?\d+)\+(-?\d+)", root.geometry())
         if position:
             x, y = map(int, position.groups())
@@ -108,9 +124,7 @@ def window_bounds(root):
 
 
 def restore_window(root, saved, scale=100):
-    valid = (isinstance(saved, list) and len(saved) == 4
-             and all(type(n) is int and abs(n) < 100000 for n in saved)
-             and saved[2] > 0 and saved[3] > 0)
+    valid = _valid_bounds(saved)
     x, y, width, height = saved if valid else (0, 0, 1200, 710)
     if not WINDOWS and not valid:
         # Keep the sidebar and editor visible at larger desktop text sizes.
@@ -123,6 +137,9 @@ def restore_window(root, saved, scale=100):
     root.minsize(min(550, max_width), min(320, max_height))
     width = min(max(550, width), max_width)
     height = min(max(320, height), max_height)
+    if native_wayland(root):
+        root.geometry(f"{width}x{height}")
+        return
     if not valid:
         x = left + (right - left - width) // 2
         y = top + (bottom - top - height) // 2

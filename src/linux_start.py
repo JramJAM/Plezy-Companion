@@ -26,20 +26,27 @@ RUNTIME = DATA / ID / (PYTHON + "-" + ARCH)
 MARKER = "X-JAM-Plezy-Companion=true"
 
 
-def menu_entry():
+def _quoted_argument(value):
     # Desktop Entry Exec has two levels of backslash escaping and % field codes.
-    if any(c in str(APP) for c in "\n\r\t"):
-        raise ValueError("Move Companion to a folder without tabs or line breaks.")
-    command = "".join(("\\" if c in '\\"$' + chr(96) else "") + c for c in str(LAUNCHER))
-    command = command.replace("\\", "\\\\").replace("%", "%%")
+    if any(c in value for c in "\n\r\t"):
+        raise ValueError("Use paths without tabs or line breaks for Companion and Python.")
+    escaped = "".join(("\\" if c in '\\"$' + chr(96) else "") + c for c in value)
+    return '"' + escaped.replace("\\", "\\\\").replace("%", "%%") + '"'
+
+
+def menu_entry():
     # GNOME checks the executable before expanding %% in desktop arguments.
     # Pass the absolute script path as one argument to its interpreter.
+    command = "/bin/sh " + _quoted_argument(str(LAUNCHER))
+    python = os.getenv("JAM_PLEZY_PYTHON")
+    if python:
+        command = "/usr/bin/env " + _quoted_argument("JAM_PLEZY_PYTHON=" + python) + " " + command
     icon = str(APP / (ID + ".svg")).replace("\\", "\\\\")
     return f"""[Desktop Entry]
 Type=Application
 Name={NAME}
 Comment=Manage Plezy presets and subtitles
-Exec=/bin/sh "{command}"
+Exec={command}
 Icon={icon}
 Terminal=false
 Categories=AudioVideo;Video;
@@ -66,6 +73,8 @@ def load_tk(runtime=RUNTIME):
     # System Python first. The private fallback never alters Python or library
     # search paths for Plezy or any other process.
     if not importlib.util.find_spec("tkinter"):
+        if os.getenv("JAM_PLEZY_PYTHON"):
+            raise ValueError("Choose a Python installation with Tk support for JAM_PLEZY_PYTHON.")
         base = runtime / "usr"
         python = base / "lib" / PYTHON
         for library in (base / "lib" / ARCH / "libtk8.6.so", base / "lib/libBLT.2.5.so.8.6"):
@@ -102,15 +111,8 @@ def main(args):
     sys.path.insert(0, str(APP))
     if args == ["--remove-menu"]:
         return menu(remove=True)
-    try:
-        tk = load_tk()
-    except (ImportError, OSError):
-        if args != ["--setup"]:
-            raise ValueError("Install python3-tk or run the launcher with --setup. See the manual.") from None
-        install_tk()
-        tk = load_tk()
-    if args == ["--setup"]:
-        return menu()
+    # Desktop shortcuts may run outside the editor's Python environment.
+    # Sending a local command needs neither Tk nor a display connection.
     if args == ["--compare"] or (len(args) == 2 and args[0] == "--favorite"):
         from linux_desktop import send_shortcut
         from presets import FAVORITE_COUNT
@@ -118,11 +120,23 @@ def main(args):
             raise ValueError("Choose a favorite from 1 to 6.")
         send_shortcut(FAVORITE_COUNT + 1 if len(args) == 1 else int(args[1]))
         return
+    try:
+        tk = load_tk()
+    except (ImportError, OSError):
+        if os.getenv("JAM_PLEZY_PYTHON"):
+            raise ValueError("Choose a Python installation with Tk support for JAM_PLEZY_PYTHON.") from None
+        if args != ["--setup"]:
+            raise ValueError("Install python3-tk or run the launcher with --setup. See the manual.") from None
+        install_tk()
+        tk = load_tk()
+    if args == ["--setup"]:
+        return menu()
     import editor
     try:
         editor.main()
     except tk.TclError as error:
-        raise ValueError("Check that X11 or XWayland is available and that Tk is installed.") from error
+        raise ValueError("Check the display and your Python installation. Standard Linux Tk needs X11 "
+                         "or XWayland. For native Wayland, use Python built with Wayland Tk.") from error
 
 
 if __name__ == "__main__":
@@ -132,6 +146,7 @@ if __name__ == "__main__":
         detail = str(error) if isinstance(error, ValueError) else (
             "Check the app folder, file permissions and Python installation. See the manual.")
         print(detail, file=sys.stderr)
-        if sys.argv[1:2] not in (["--compare"], ["--favorite"]) and shutil.which("zenity") and os.getenv("DISPLAY"):
+        if (sys.argv[1:2] not in (["--compare"], ["--favorite"]) and shutil.which("zenity")
+                and (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))):
             subprocess.run(["zenity", "--error", "--title", NAME, "--no-markup", "--text", detail])
         sys.exit(1)

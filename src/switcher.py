@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 JramJAM
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Always-on-top preset controls and shortcut capture."""
+"""Floating preset controls and shortcut capture."""
 import tkinter as tk
 from tkinter import ttk
 
@@ -10,7 +10,7 @@ import theme_dialogs as messagebox
 from viewport import Viewport
 from desktop import (
     ALT_OR_SUPER, MODIFIER_KEYS, RESERVED_HOTKEYS, SHORTCUT_SCOPE, WINDOWS,
-    KeyboardShortcut, bind_close, recorded_key,
+    KeyboardShortcut, bind_close, native_wayland, recorded_key,
 )
 
 
@@ -158,8 +158,8 @@ class FloatingSwitcher:
         self.window = window = self.appearance.make(tk.Toplevel, editor.root, bg=self.colors.bg)
         window.withdraw()
         window.title(f"Preset switcher · {editor.root.title()}")
-        window.attributes("-topmost", True)
         if WINDOWS:
+            window.attributes("-topmost", True)
             window.attributes("-toolwindow", True)
         else:
             from linux_desktop import manage_switcher
@@ -323,11 +323,15 @@ class FloatingSwitcher:
     def apply_opacity(self):
         opacity = self.opacity.get()
         res = self.appearance.resources
-        available = res.transparent and not res.high_contrast
+        # Tk's Wayland backend stores -alpha but cannot apply it to the
+        # surface. Keep the saved value for desktops that support it.
+        wayland = native_wayland(self.window)
+        available = not wayland and res.transparent and not res.high_contrast
         self.opacity_slider.configure(state="normal" if available else "disabled")
         if not available:
             opacity = 100
-        self.window.attributes("-alpha", opacity / 100)
+        if not wayland:
+            self.window.attributes("-alpha", opacity / 100)
         self.opacity_percent.configure(text=f"{opacity}%")
 
     def opacity_changed(self, *_):

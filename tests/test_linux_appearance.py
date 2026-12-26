@@ -21,7 +21,7 @@ class LinuxAppearanceTests(unittest.TestCase):
         self.root = tk.Tk()
         self.addCleanup(self.root.destroy)
 
-    def test_tk_fallback_and_x11_wheel(self):
+    def test_tk_fallback_and_wheel(self):
         with patch.dict(sys.modules, {"gi": None}):
             app = Appearance(self.root)
         self.addCleanup(app.close)
@@ -33,11 +33,19 @@ class LinuxAppearanceTests(unittest.TestCase):
         frame = tk.Frame(view.body, width=1200, height=900)
         frame.pack()
         self.root.update()
-        frame.event_generate("<Button-5>")
+
+        def scroll(delta, shift=False):
+            modifier = "Shift-" if shift else ""
+            if self.root.tk.call("tk", "windowingsystem") == "wayland":
+                frame.event_generate(f"<{modifier}MouseWheel>", delta=delta)
+            else:
+                frame.event_generate(f"<{modifier}Button-{4 if delta > 0 else 5}>")
+
+        scroll(-120)
         self.assertGreater(view.canvas.yview()[0], 0)
-        frame.event_generate("<Button-4>")
+        scroll(120)
         self.assertEqual(view.canvas.yview()[0], 0)
-        frame.event_generate("<Shift-Button-5>")
+        scroll(-120, shift=True)
         self.assertGreater(view.canvas.xview()[0], 0)
 
     def test_gtk_dpi_and_high_contrast(self):

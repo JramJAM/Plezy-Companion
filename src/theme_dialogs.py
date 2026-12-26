@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from viewport import Viewport
-from desktop import active_dialog, bind_close, work_area
+from desktop import active_dialog, bind_close, native_wayland, work_area
 
 
 def show_license(owner):
@@ -35,7 +35,7 @@ def show_license(owner):
     window.minsize(min(width, round(380 * scale)), min(height, round(300 * scale)))
     x = max(left, min(right - width - 16, owner.winfo_rootx() + (owner.winfo_width() - width) // 2))
     y = max(top, min(bottom - height - 48, owner.winfo_rooty() + (owner.winfo_height() - height) // 2))
-    window.geometry(f"{width}x{height}+{x}+{y}")
+    window.geometry(f"{width}x{height}" if native_wayland(window) else f"{width}x{height}+{x}+{y}")
 
     app.make(tk.Label, window, text="License", font=app.typeface(17, bold=True),
              bg=colors.bg, fg=colors.heading).pack(anchor="w", padx=18, pady=(14, 0))
@@ -101,7 +101,7 @@ def _prompt(kind, title, message, parent, editing=None):
     window.title(title)
     if window.tk.call("winfo", "viewable", target):
         window.transient(target)
-        if sys.platform.startswith("linux"):
+        if sys.platform.startswith("linux") and not native_wayland(window):
             window.attributes("-type", "dialog")
     window.resizable(False, False)
 
@@ -176,7 +176,7 @@ def _prompt(kind, title, message, parent, editing=None):
         view.resize()
         # Tk's dialog helpers also handle off-screen placement and nested grabs.
         window.tk.call("tk::PlaceWindow", window, "widget", target)
-        if sys.platform.startswith("linux"):
+        if sys.platform.startswith("linux") and not native_wayland(window):
             window.lift()
         window.tk.call("tk::SetFocusGrab", window, primary)
         window.wait_window()

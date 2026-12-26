@@ -1336,7 +1336,7 @@ class Editor:
             return
         if self.leave_draft():
             self.closing = True
-            bounds = window_bounds(self.root)
+            bounds = window_bounds(self.root, self.store.local.get("window"))
             if bounds is not None and self.store.local.get("window") != bounds:
                 try:
                     self.store.save_window(bounds)
