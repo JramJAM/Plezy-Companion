@@ -13,7 +13,7 @@ Plezy plays the video. Companion runs alongside it on Windows or Linux. If you�
 3. At the bottom of the left sidebar, choose **Enable live switching** so Companion can make changes while you watch. If the button says **Disable live switching**, live switching is already on.
 4. Choose **Launch Plezy** in the sidebar and play a video. If Plezy is still open, a restart interrupts playback. On Linux, confirm the restart and close Plezy yourself within a minute. Companion reopens it.
 
-![Select Module with four cards and Enable live switching at the bottom of the sidebar](docs/screenshots/module-sidebar-light.png)
+![Select Module with four cards and Enable live switching at the bottom of the sidebar](docs/screenshots/module-sidebar.png)
 
 Choose a module in the sidebar or open a card on **Select Module**. You can also press **Tab** to reach a card and **Enter** or **Space** to open it. Switching modules keeps your unfinished preset edits.
 
@@ -23,7 +23,7 @@ During playback, look below the page title. **Playback** identifies the video or
 
 **When you finish, close Plezy first.** Companion holds preset edits while Plezy is open. Wait for **Presets are saved to Plezy** before closing Companion. If you closed Companion first, reopen it with Plezy closed to finish saving.
 
-The pictures show the Windows app in light mode with sample settings and simulated playback. Linux has the same modules, with different shortcut options.
+The pictures show the Windows app in dark mode with sample settings and simulated playback. Linux has the same modules, with different shortcut options.
 
 ## How to Use
 
@@ -37,7 +37,7 @@ A shader changes how Plezy processes the picture. **Auto Shaders** can pick one 
 4. Check **Enable Auto Shaders**. You can also use **Auto Shaders** in either switcher layout. All three checkboxes control the same saved setting.
 5. Play a video. A check mark shows which bitrate range Companion chose. Read **Current playback** to see what happened. In the example, the average is 15.90 Mbps, so Companion selected **Medium** and applied **NVScaler**.
 
-![Auto Shaders with Medium checked and NVScaler applied to a 15.90 Mbps video](docs/screenshots/shader-bands-light.png)
+![Auto Shaders with Medium checked and NVScaler applied to a 15.90 Mbps video](docs/screenshots/shader-bands.png)
 
 | Range | Default average bitrate |
 | --- | --- |
@@ -57,7 +57,7 @@ Plezy’s in-player selector can still show **Off** or a different preset while 
 3. Choose the picture marked **Bottom**, **Middle** or **Top**. You can also use the arrow keys when a position has focus. Drag **Dialogue size** to **135%** to try larger text. The slider goes from 50% to 250%.
 4. Check **Scope** below the slider to see which video or series will change. If the button at the bottom matches what you want, select it.
 
-![Subtitle Control with Middle and 135% selected and Apply to this video ready](docs/screenshots/subtitle-position-light.png)
+![Subtitle Control with Middle and 135% selected and Apply to this video ready](docs/screenshots/subtitle-position.png)
 
 In this example, **Apply to this video** saves the change for one movie. The button changes according to what Companion can identify.
 
@@ -81,7 +81,7 @@ A **preset** saves several picture settings under one name. If you see stripes i
 3. Check **Deband**. Leave the number fields empty to use the player’s defaults. Watch the matching lines change in **mpv.conf**, the player’s settings editor.
 4. Choose **Use preset** to save and switch to **Smooth skies**. Double-click **Original picture** to switch back.
 
-![Conf Control with Quiet evening open for editing and Smooth skies marked Active](docs/screenshots/picture-presets-light.png)
+![Conf Control with Quiet evening open for editing and Smooth skies marked Active](docs/screenshots/picture-presets.png)
 
 A single click opens a preset for editing. Here, **Quiet evening** is highlighted for editing. **● Active** beside **Smooth skies** shows which preset is in use. A **★** marks each favorite. In a narrow window, look below the preset list for the name, **Deband** and save buttons.
 
@@ -99,13 +99,13 @@ During an episode, switching presets can [save a choice for the series](#remembe
 2. Under **A/B Toggle**, choose two different saved presets. For the example above, set **A** to **Original picture** and **B** to **Smooth skies**.
 3. Read the current preset at the top. Select **Switch to A** or **Switch to B** to see the other version. Repeat as often as you like.
 
-![Floating switcher with Smooth skies active as B and Switch to A ready](docs/screenshots/floating-switcher-light.png)
+![Floating switcher with Smooth skies active as B and Switch to A ready](docs/screenshots/floating-switcher.png)
 
 To put a preset one click away, select it in **Conf Control** and choose **Add favorite**. You can keep up to six favorites. The check mark shows which one is active.
 
-Choose **Compact mode** to keep the favorites, comparison button, both override switches and **Auto Shaders** on screen. Choose **Full switcher** to change the pair or adjust **Opacity**.
+Choose **Compact mode** to keep the favorites, comparison button, both override switches and **Auto Shaders** on screen. Choose **Full switcher** to change the pair or adjust **Opacity** when available.
 
-![Compact switcher with Smooth skies selected and Auto Shaders enabled](docs/screenshots/compact-switcher-light.png)
+![Compact switcher with Smooth skies selected and Auto Shaders enabled](docs/screenshots/compact-switcher.png)
 
 #### Switch from the keyboard
 
@@ -116,7 +116,7 @@ Keep Companion running with a video playing or paused. Windows **Global shortcut
 
 On Linux, to switch while Plezy has focus, save the A/B pair and an in-app key first. If **Set Ctrl+Alt+B for Plezy…** appears, select it and confirm. The desktop reserves that key even when Companion is closed. Choose **Remove desktop Ctrl+Alt+B…** before moving the launcher.
 
-You can also create a custom shortcut in your Linux desktop’s keyboard settings. Enter the full path to **JAM Plezy Companion.sh** in double quotes, then a space and `--compare` or `--favorite 1`. Use a slot from 1 to 6. Keep the A/B key saved for comparisons or enable the favorites checkbox for numbered slots.
+You can also create a custom shortcut in your Linux desktop’s keyboard settings. Enter the full path to **JAM Plezy Companion.sh** in double quotes, then a space and `--compare` or `--favorite 1`. Use a slot from 1 to 6. Keep the A/B key saved for comparisons or enable the favorites checkbox for numbered slots. These commands send your choice to the running copy of Companion. They work even when the shortcut itself has no access to the display.
 
 ### Remember settings for a series
 
@@ -126,7 +126,7 @@ Open **Per-Show Settings** in the sidebar and type part of a title in **Search s
 2. Choose a **Preset** on the right and select **Save preset**.
 3. Choose a subtitle position and **Dialogue size**, then select **Save subtitles**. Check the two saved columns beside the show’s name.
 
-![Per-Show Settings showing Garden Club saved with Smooth skies and Middle at 135%](docs/screenshots/series-choices-light.png)
+![Per-Show Settings showing Garden Club saved with Smooth skies and Middle at 135%](docs/screenshots/series-choices.png)
 
 Here, the next recognized episode of **Garden Club** uses **Smooth skies** with subtitles in the middle at **135%**. Choose **Clear preset** or **Clear subtitles** to remove just one choice.
 
@@ -143,7 +143,7 @@ Use **Default Preset** in **Conf Control** to choose a fallback when a video has
 3. Select **Start watching** to save your choice. Wait for **Watching** and the detected **Plezy screenshot folder**.
 4. Take a screenshot in Plezy and keep the video open until the moved count increases. Choose **Open Folder** in Companion to find the picture.
 
-![Screenshot Sorter before setup with an empty destination and Watching is off](docs/screenshots/screenshot-folders-light.png)
+![Screenshot Sorter before setup with an empty destination and Watching is off](docs/screenshots/screenshot-folders.png)
 
 Companion follows changes to Plezy’s screenshot folder. It moves only new JPEG, PNG or WebP files that Plezy confirms it saved. If Companion can’t identify the show, check **Unsorted**. Shows with the same name can share a folder. If a filename is already in use, Companion adds a number to keep both pictures.
 
@@ -160,7 +160,7 @@ Use the **sun or moon** at the top right to switch between light and dark. The i
 2. Choose **Back** to preview the colors. Select a card to apply and save the theme immediately. Choose **Done** or press **Esc** to close the window.
 3. To remove a theme, open **Add/Remove Themes**, select its row and choose **Remove Selected**. Removing the active theme restores **System Default**.
 
-![Manage themes after importing a collection, with Add from JSON and Remove Selected controls](docs/screenshots/manage-themes-light.png)
+![Manage themes after importing a collection, with Add from JSON and Remove Selected controls](docs/screenshots/manage-themes.png)
 
 Companion keeps a local copy. Moving the JSON file won’t affect your colors, and removing a theme from Companion leaves the original file alone.
 
@@ -169,7 +169,7 @@ Companion keeps a local copy. Moving the JSON file won’t affect your colors, a
 Both systems need [Plezy](https://github.com/edde746/plezy/releases/latest) and **Python 3.10 or newer with Tk**, the window toolkit Companion uses. Plezy includes the MPV player, so there’s no separate MPV installation.
 
 - **Windows** — The launcher looks for an installed Python through uv, the Windows Python launcher or your PATH.
-- **Linux** — Companion needs X11 or XWayland. For video with Plezy 2.26, use a Wayland session with XWayland enabled. GTK 3 integration is optional and helps Companion follow desktop colors and fonts.
+- **Linux** — Standard builds of Tk use X11 or XWayland. For video with Plezy 2.26, use a Wayland session with XWayland enabled. GTK 3 integration is optional and helps Companion follow desktop colors and fonts. An [experimental native Wayland option](#native-wayland-preview) is available for compatible Python installations.
 
 ## Installation
 
@@ -200,11 +200,23 @@ Repeat setup if you move the folder. To remove just the menu entry, run `"./JAM 
 
 On both systems, keep the launcher beside the **app** folder. Open `app/README.md` in a Markdown viewer to read the illustrated guide offline.
 
+### Native Wayland preview
+
+Most Linux users can keep the standard setup above. If you already have Python with a Wayland-enabled version of Tk, you can try Companion without XWayland. Open a terminal in the extracted folder and replace the example path with the full path to that Python executable.
+
+```sh
+JAM_PLEZY_PYTHON="/full/path/to/python3" "./JAM Plezy Companion.sh"
+```
+
+To save that choice in Applications, run the same command with ` --setup` at the end. To switch back, run `"./JAM Plezy Companion.sh" --setup` without setting `JAM_PLEZY_PYTHON`.
+
+In native Wayland mode, your desktop decides where windows appear and which one stays on top. Companion remembers the editor size. The switcher stays opaque and keeps your previous opacity setting for the next time you use X11 or XWayland.
+
 ### Upgrade an existing copy
 
 1. Check the [latest upgrade notes](https://github.com/JramJAM/Plezy-Companion/releases/latest). On Linux, remove any desktop shortcuts that point to the old launcher.
 2. Close Plezy. Wait for **Presets are saved to Plezy**, then close Companion.
-3. Back up both [settings folders](#where-to-find-your-settings) privately. If you want to keep the previous theme collection, save `app/modern-color-schemes.json` from the old folder before removing it. The collection is no longer bundled.
+3. Back up both [settings folders](#where-to-find-your-settings) privately. If your old copy includes `app/modern-color-schemes.json`, save it before removing that folder. The collection is no longer bundled.
 4. Extract the new download into a **fresh folder**. Use the same account on the same computer. On Linux, repeat setup and recreate your shortcuts.
 5. Check your presets, favorites and series choices. To restore a previous color scheme, [import the saved collection](#choose-what-opens-and-how-it-looks) and select the theme again. Keep the old folder until you’ve verified the new copy.
 
