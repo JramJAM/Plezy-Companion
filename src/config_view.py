@@ -9,14 +9,14 @@ from presets import option_line
 from viewport import AutoScrollbar
 
 
-def build_config_view(editor, parent):
+def build_config_view(editor, parent, *, readonly=False):
     app = editor.appearance
     colors = app.colors
-    face = app.typeface(12, fixed=True)
+    face = app.typeface(11, fixed=True)
     gutter = app.make(tk.Canvas, parent, bg=colors.input, width=1, height=1,
                       highlightthickness=0, takefocus=False)
     text = app.make(tk.Text, parent, bg=colors.input, fg=colors.input_text, font=face,
-                    insertbackground=colors.input_text, relief="flat", undo=True, wrap=tk.NONE,
+                    insertbackground=colors.input_text, relief="flat", undo=not readonly, wrap=tk.NONE, spacing1=2, spacing3=2,
                     width=1, height=4, padx=10, pady=10, highlightbackground=colors.input)
     vertical = AutoScrollbar(parent, command=text.yview)
     horizontal = AutoScrollbar(parent, orient="horizontal", command=text.xview)
@@ -40,7 +40,7 @@ def build_config_view(editor, parent):
 
     def restyle(event=None):
         colors = app.colors
-        for tag, ink in (("option", colors.accent), ("comment", colors.muted)):
+        for tag, ink in (("option", colors.accent), ("comment", colors.muted), ("value", colors.number)):
             if app.resources.high_contrast or contrast(ink, colors.input) < 4.5:
                 ink = colors.input_text
             text.tag_configure(tag, foreground=ink)
@@ -57,11 +57,11 @@ def build_config_view(editor, parent):
         if int(gutter["width"]) != width:
             gutter.configure(width=width)
         gutter.delete("all")
-        gutter.create_line(width - 1, 0, width - 1, text.winfo_height(), fill=app.colors.strong)
+        gutter.create_line(width - 1, 0, width - 1, text.winfo_height(), fill=app.colors.rule)
         # Use Tk's actual line positions, including partial rows, padding and text scaling.
         number = int(text.index("@0,0").split(".")[0])
         ink = text.tag_cget("comment", "foreground")
-        tags = {"option": [], "comment": []}
+        tags = {"option": [], "comment": [], "value": []}
         while info := text.dlineinfo(f"{number}.0"):
             gutter.create_text(width - 10, info[1], anchor="ne", text=number, font=face, fill=ink)
             start, end = f"{number}.0", f"{number}.end"
@@ -70,6 +70,7 @@ def build_config_view(editor, parent):
                 tags["comment"].extend((start, end))
             elif option_line(line):
                 tags["option"].extend((start, f"{start}+{line.index('=')}c"))
+                tags["value"].extend((f"{start}+{line.index('=') + 1}c", end))
             number += 1
         # Only visible ranges are tagged, regardless of the size of a paste.
         for tag, ranges in tags.items():
@@ -86,5 +87,7 @@ def build_config_view(editor, parent):
         text.bind(event, schedule, add="+")
     text.bind("<Destroy>", cancel, add="+")
     text.winfo_toplevel().bind("<<AppearanceChanged>>", restyle, add="+")
+    if readonly:
+        text.configure(state="disabled")
     restyle()
     return text

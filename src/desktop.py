@@ -125,9 +125,9 @@ def window_bounds(root, saved=None):
 
 def restore_window(root, saved, scale=100):
     valid = _valid_bounds(saved)
-    x, y, width, height = saved if valid else (0, 0, 1200, 710)
+    x, y, width, height = saved if valid else (0, 0, 1280, 800)
     if not WINDOWS and not valid:
-        # Keep the sidebar and editor visible at larger desktop text sizes.
+        # Keep the toolbar and editor visible at larger desktop text sizes.
         factor = max(1, scale / 100)
         width, height = round(width * factor), round(height * factor)
     left, top, right, bottom = work_area(root, (x, y, x + width, y + height))

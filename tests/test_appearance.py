@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from appearance import Colors, desktop_style, blend, contrast, read_resources
+from appearance import Colors, desktop_style, contrast, read_resources
 from editor import Editor
 from presets import Store
 
@@ -128,13 +128,11 @@ class AppearanceTests(unittest.TestCase):
                     if resources.high_contrast:
                         main, side = resources.system[0], resources.system[2]
                     else:
-                        base = resources.background
-                        panel = blend(base, resources.foreground, .075)
-                        main = panel if resources.dark else base
+                        main = "#202226" if resources.dark else "#f7f8fb"
                         side = colors.navigation
                     self.assertEqual(root["bg"], main)
                     self.assertEqual(editor.navigation["Conf Control"].master["bg"], side)
-                    self.assertEqual(editor.launch_button.master["bg"], side)
+                    self.assertEqual(editor.launch_button.master["bg"], main)
                     self.assertEqual(style.lookup("Flat.TButton", "background"), side)
                     for page in editor.pages.values():
                         self.assertEqual(page["bg"], colors.bg)
@@ -149,8 +147,8 @@ class AppearanceTests(unittest.TestCase):
                         if hr == 0:
                             self.assertEqual(bool(value.value), resources.dark and not resources.high_contrast)
                     self.assertEqual(editor.config["bg"], colors.input)
-                    self.assertEqual(style.lookup("Presets.Treeview", "foreground"), colors.text)
-                    rows = [colors.bg, colors.alternate_row, colors.bg]
+                    self.assertEqual(style.lookup("Presets.Treeview", "foreground"), colors.panel_text)
+                    rows = [colors.row, colors.alternate_row, colors.row]
                     self.assertNotEqual(rows[0], rows[1])
                     tree = editor.preset_tree
                     tags = [tree.item(i, "tags")[-1] for i in tree.get_children()]
@@ -221,7 +219,7 @@ class AppearanceTests(unittest.TestCase):
                 button.invoke()
                 self.assertEqual(editor.appearance.resources, light)
                 self.assertEqual(button["text"], "Switch to dark mode")
-                self.assertEqual(sw.window["bg"], light.background)
+                self.assertEqual(sw.window["bg"], "#f7f8fb")
                 editor.apply_appearance()
                 self.assertEqual(editor.appearance.resources, light)
                 button.invoke()

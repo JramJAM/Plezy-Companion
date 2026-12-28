@@ -240,8 +240,14 @@ class ModuleTests(unittest.TestCase):
         self.assertFalse(view.enabled.get())
         self.root.deiconify()
         self.root.update()
-        body = view.toggle.master.master
-        labels = [w["text"] for w in body.winfo_children() if isinstance(w, tk.Label) and w.winfo_ismapped()]
+        def visible_labels(widget):
+            for child in widget.winfo_children():
+                if child.winfo_ismapped():
+                    if isinstance(child, tk.Label):
+                        yield child["text"]
+                    yield from visible_labels(child)
+
+        labels = list(visible_labels(self.editor.pages["Auto Shaders"]))
         self.assertTrue(view.stop_saving.winfo_ismapped())
         warning = view.stop_saving.master.winfo_children()[0]
         self.assertIn("conflict", warning["text"])
@@ -323,22 +329,22 @@ class ModuleTests(unittest.TestCase):
 
     def test_module_cards_navigation_and_startup_commands(self):
         editor = self.editor
-        modules = ["Auto Shaders", "Conf Control", "Screenshot Sorter", "Subtitle Control"]
-        self.assertEqual(list(editor.navigation), ["Select Module", *modules, "Per-Show Settings"])
+        modules = ["Conf Control", "Auto Shaders", "Subtitle Control", "Per-Show Settings", "Screenshot Sorter"]
+        self.assertEqual(list(editor.navigation), ["Select Module", *modules])
+        editor.navigation["Select Module"].invoke()
         self.assertEqual(set(editor.launch_vars),
                          {"auto_launch", "open_switcher", "minimize_editor", "start_screenshot_watching"})
         self.assertEqual(editor.startup_menu.index("end") + 1, len(editor.launch_vars))
         home = editor.pages["Select Module"]
         self.root.deiconify()
         self.root.update()
-        tabs = list(editor.navigation.values())
-        for top, bottom in zip(tabs, tabs[1:]):
-            self.assertLessEqual(top.winfo_y() + top.winfo_height(), bottom.winfo_y())
-        toggle = editor.sidebar.toggle
-        self.assertGreaterEqual(toggle.winfo_x(), tabs[0].winfo_x() + tabs[0].winfo_width())
+        tabs = [editor.navigation[name] for name in modules]
+        for left, right in zip(tabs, tabs[1:]):
+            self.assertLessEqual(left.winfo_rootx() + left.winfo_width(), right.winfo_rootx())
         group = home.children["module_list"]
-        self.assertEqual(editor.heading["text"], "Select Module")
-        self.assertLess(editor.heading.winfo_rooty() + editor.heading.winfo_height(), group.winfo_rooty())
+        heading = editor.titles["Select Module"]
+        self.assertEqual(heading["text"], "Select Module")
+        self.assertLess(heading.winfo_rooty() + heading.winfo_height(), group.winfo_rooty())
         buttons = group.winfo_children()
         self.assertEqual([button["text"] for button in buttons], modules)
         for index, button in enumerate(buttons):
@@ -364,13 +370,14 @@ class ModuleTests(unittest.TestCase):
 
     def test_home_cards_follow_visible_width_and_keep_descriptions(self):
         e = self.editor
+        e.open_page("Select Module")
         group = e.pages["Select Module"].children["module_list"]
         self.root.deiconify()
         sizes = []
         for width in (1250, 950, 740, 550, 1250):
             self.root.geometry(f"{width}x520")
             self.root.update()
-            first, second, third, fourth = group.winfo_children()
+            first, second, third, fourth, fifth = group.winfo_children()
             self.assertEqual(len({b.winfo_width() for b in group.winfo_children()}), 1)
             self.assertLessEqual(group.winfo_x() + group.winfo_width(), e.viewport.canvas.winfo_width())
             sizes.append(group.winfo_width())
@@ -380,6 +387,7 @@ class ModuleTests(unittest.TestCase):
                 self.assertEqual(second.winfo_x(), fourth.winfo_x())
                 self.assertLess(first.winfo_width(), second.winfo_x())
                 self.assertLess(first.winfo_height(), third.winfo_y())
+                self.assertLess(third.winfo_y(), fifth.winfo_y())
                 self.assertLessEqual(group.winfo_width() - second.winfo_x() - second.winfo_width(), 1)
             else:
                 self.assertEqual(first.winfo_width(), group.winfo_width())
@@ -425,6 +433,7 @@ class ModuleTests(unittest.TestCase):
                 error.assert_not_called()
             self.assertIs(view.watch, watcher)
             self.assertEqual(view.destination.get(), str(destination))
+            self.assertEqual(view.preview_root["text"], destination.name)
             if watching:
                 self.assertEqual(self.store.journal.read_bytes(), before)
             else:

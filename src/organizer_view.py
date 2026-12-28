@@ -10,6 +10,7 @@ from tkinter import filedialog, ttk
 from capture_files import RecoveryRequired
 from desktop import open_folder
 from organizer import Watcher
+from workbench import icon
 import theme_dialogs
 
 
@@ -36,7 +37,7 @@ class OrganizerView:
                 return
             detail = "Watching will start the next time Plezy launches."
         else:
-            detail = "To start automatically when Plezy launches, use Startup options."
+            detail = ""
         self.show("Watching is off", detail)
 
     def player_started(self):
@@ -51,50 +52,93 @@ class OrganizerView:
             self.stop()
             self.update_startup_hint()
 
+    def note(self, parent, text, *, color=None, gap=0, surface=None, symbol=None):
+        editor = self.editor
+        label = editor.label(parent, text, bg=surface or editor.colors.panel, color=color or editor.colors.muted)
+        label.configure(justify="left", width=1)
+        if symbol:
+            icon(label, editor.appearance, symbol)
+        label.pack(fill="x", pady=(gap, 0))
+        label.bind("<Configure>", lambda e: label.configure(
+            wraplength=max(1, e.width - 6 - (label.icons.width() if symbol else 0))))
+        return label
+
     def build(self, page):
         editor = self.editor
         app, c = editor.appearance, editor.colors
         body = app.make(tk.Frame, page, bg=c.bg)
-        body.pack(fill="both", expand=True)
+        body.pack(fill="x")
 
-        def note(text, *, gap=0, muted=False):
-            label = editor.label(body, text, size=12, color=c.muted if muted else c.text)
-            label.configure(justify="left", width=1)
-            label.pack(fill="x", pady=(gap, 0))
-            label.bind("<Configure>", lambda e: label.configure(wraplength=max(1, e.width - 6)))
-            return label
+        def pane(column, weight):
+            body.columnconfigure(column, weight=weight, uniform="sorter")
+            border = app.make(tk.Frame, body, bg=c.rule, padx=1, pady=1)
+            border.grid(row=0, column=column, sticky="nsew")
+            panel = app.make(tk.Frame, border, bg=c.panel, padx=16, pady=16)
+            panel.pack(fill="both", expand=True)
+            return panel
 
-        note("Move new screenshots into a folder for each show. Existing files stay where they are. "
-             "Screenshots from unknown shows go to Unsorted.")
-        editor.label(body, "Move screenshots to", size=15, bold=True, color=c.heading).pack(anchor="w", pady=(24, 18))
-        row = app.make(tk.Frame, body, bg=c.bg)
-        row.pack(fill="x")
+        body.columnconfigure(1, minsize=18)
+        settings = pane(0, 3)
+        preview = pane(2, 2)
+        editor.label(settings, "Move screenshots to", bg=c.panel, size=11, bold=True).pack(anchor="w")
+        row = app.make(tk.Frame, settings, bg=c.panel)
+        row.pack(fill="x", pady=(16, 0))
         entry = ttk.Entry(row, textvariable=self.destination, width=12)
         entry.pack(side="left", expand=True, fill="both")
         self.browse_button = ttk.Button(row, text="Browse…", style="Save.TButton", command=self.browse)
-        self.browse_button.pack(side="left", padx=(12, 0), ipady=2)
+        icon(self.browse_button, app, "folder")
+        self.browse_button.pack(side="left", padx=8)
         self.open_button = ttk.Button(row, text="Open Folder", style="Save.TButton", command=self.open_destination)
-        self.open_button.pack(side="left", padx=(10, 0), ipady=2)
+        self.open_button.pack(side="left")
         self.controls.extend((entry, self.browse_button))
-        self.destination.trace_add("write", self.update_open_button)
+        self.note(settings, "Only new JPEG, PNG and WebP files confirmed by Plezy move. "
+                  "Older screenshots stay where they are.", gap=16)
+
+        app.make(tk.Frame, settings, bg=c.rule, height=1).pack(fill="x", pady=16)
+        editor.label(settings, "Plezy screenshot folder", bg=c.panel, size=11, bold=True).pack(anchor="w")
+        self.source = self.note(settings, "Detected automatically while watching.", color=c.caption,
+                                symbol="folder", gap=16)
+        option = "start_screenshot_watching"
+        self.startup = ttk.Checkbutton(settings, text="Start screenshot watching when Plezy launches",
+                                       style="Panel.TCheckbutton", variable=editor.launch_vars[option],
+                                       command=lambda: editor.save_launch_option(option))
+        self.startup.pack(anchor="w", pady=(16, 0))
+
+        app.make(tk.Frame, settings, bg=c.rule, height=1).pack(fill="x", pady=16)
+        row = app.make(tk.Frame, settings, bg=c.panel)
+        row.pack(fill="x")
+        self.status = editor.label(row, "", bg=c.panel, size=11, bold=True)
+        icon(self.status, app, "live")
+        self.status.pack(side="left", padx=(0, 8))
+        self.toggle = ttk.Button(row, style="Use.Accent.TButton", command=self.toggle_watch)
+        icon(self.toggle, app, "live")
+        self.toggle.pack(side="right")
+        self.detail = self.note(settings, "", gap=8)
+        self.warning = self.note(settings, "Files move to the destination. No copy stays in the source folder.",
+                                 color=c.warn, gap=16, symbol="warn")
+
+        editor.label(preview, "Destination preview", bg=c.panel, size=11, bold=True).pack(anchor="w")
+        self.note(preview, "Example folders for confirmed captures", gap=16)
+        tree = app.make(tk.Frame, preview, bg=c.input, padx=16, pady=14)
+        tree.pack(fill="x", pady=(16, 0))
+        self.preview_root = self.note(tree, "", surface=c.input, color=c.input_text, symbol="folder")
+        children = app.make(tk.Frame, tree, bg=c.input)
+        children.pack(fill="x", padx=(16, 0), pady=(8, 0))
+        app.make(tk.Frame, children, bg=c.input_border, width=1).pack(side="left", fill="y", padx=(0, 16))
+        for index, title in enumerate(("Garden Club", "Northern Skies", "Unsorted")):
+            self.note(children, title, color=c.input_text, surface=c.input, symbol="folder",
+                      gap=4 if index else 0)
+        self.note(preview, "Unknown shows go to Unsorted. If a name is already taken, a number keeps both files.",
+                  gap=16)
+        self.destination.trace_add("write", self.update_destination)
+        self.update_destination()
+
+    def update_destination(self, *_):
+        raw = self.destination.get()
+        self.preview_root.configure(text=(Path(raw).name or raw) if raw.strip() else "Destination folder")
         self.update_open_button()
 
-        editor.label(body, "Plezy screenshot folder", size=15, bold=True, color=c.heading).pack(anchor="w", pady=(30, 10))
-        self.source = note("Detected automatically while watching.")
-        note("Enable live switching and keep a video open so Plezy can confirm each screenshot. "
-             "Companion follows folder changes.", gap=20)
-        app.make(tk.Frame, body, bg=c.rule, height=1).pack(fill="x", pady=29)
-        row = app.make(tk.Frame, body, bg=c.bg)
-        row.pack(fill="x")
-        self.indicator = editor.label(row, "", size=20, color=c.accent)
-        self.indicator.pack(side="left")
-        self.status = editor.label(row, "", size=15, bold=True)
-        self.status.pack(side="left", padx=(10, 32))
-        self.toggle = ttk.Button(row, style="Watch.Accent.TButton", command=self.toggle_watch)
-        self.toggle.pack(side="left", ipadx=14, ipady=4)
-        self.detail = note("", gap=26, muted=True)
-
-    def update_open_button(self, *_):
+    def update_open_button(self):
         ready = self.destination.get().strip() and self.open_job is None
         self.open_button.state(["!disabled" if ready else "disabled"])
 
@@ -123,10 +167,17 @@ class OrganizerView:
         self.open_job = self.editor.root.after(75, finish)
 
     def show(self, status, detail, role="information"):
-        self.editor.appearance.configure_status(self.status, status, role)
+        app = self.editor.appearance
+        if role == "information" and self.watch is None:
+            app.configure(self.status, text=status, bg=app.colors.panel, fg=app.colors.caption)
+        else:
+            app.configure_status(self.status, status, role, panel=True)
         self.detail.configure(text=detail)
+        if detail and not self.detail.winfo_manager():
+            self.detail.pack(fill="x", pady=(8, 0), before=self.warning)
+        elif not detail:
+            self.detail.pack_forget()
         enabled = self.watch is not None
-        self.indicator.configure(text="●" if enabled else "○")
         self.toggle.configure(text="Stop watching" if enabled else "Start watching")
         for widget in self.controls:
             widget.state(["disabled" if enabled else "!disabled"])

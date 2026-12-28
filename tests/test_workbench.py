@@ -8,6 +8,7 @@ import sys
 import tempfile
 import tkinter as tk
 import unittest
+from tkinter import ttk
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -35,17 +36,18 @@ class WorkbenchTests(unittest.TestCase):
         self.addCleanup(self.editor.show, "current")
         self.root.update()
 
-    def test_sidebar_margin_and_license(self):
-        root, sidebar = self.root, self.editor.sidebar
-        body = sidebar.viewport.body
+    def test_toolbar_margin_and_license(self):
+        root, toolbar = self.root, self.editor.toolbar
+        body = toolbar.bar
         original = (Path(__file__).resolve().parents[1] / "LICENSE").read_bytes()
         self.editor.open_page("Conf Control")
         self.editor.config.insert("end", "\n# draft")
         for index, close in enumerate(("button", "escape", "system")):
             if index:
-                sidebar.toggle.invoke()
+                toolbar.manual.set(not toolbar.manual.get())
+                toolbar.layout()
             root.update()
-            x, y, size = sidebar.click.bounds()
+            x, y, size = toolbar.click.bounds()
             self.assertEqual(size, round(root.winfo_fpixels("1i") / 12))
             for dx in (0, size - 1):
                 for dy in (0, size - 1):
@@ -85,12 +87,12 @@ class WorkbenchTests(unittest.TestCase):
             self.assertEqual(prior, body.winfo_geometry())
             self.assertTrue(self.editor.text().endswith("# draft"))
 
-    def test_sidebar_margin_cancellations(self):
-        root, sidebar = self.root, self.editor.sidebar
-        body = sidebar.viewport.body
+    def test_toolbar_margin_cancellations(self):
+        root, toolbar = self.root, self.editor.toolbar
+        body = toolbar.bar
         root.focus_force()
         root.update()
-        x, y, size = sidebar.click.bounds()
+        x, y, size = toolbar.click.bounds()
         x, y = x - body.winfo_rootx(), y - body.winfo_rooty()
 
         def press(state=1, offset=0, button=1):
@@ -133,9 +135,9 @@ class WorkbenchTests(unittest.TestCase):
         release()
         root.geometry("550x320")
         root.update()
-        sidebar.viewport.canvas.yview_moveto(1)
+        self.editor.viewport.canvas.yview_moveto(1)
         root.update()
-        self.assertEqual(sidebar.click.bounds(), (root.winfo_rootx(), root.winfo_rooty(), size))
+        self.assertEqual(toolbar.click.bounds(), (root.winfo_rootx(), root.winfo_rooty(), size))
 
     def test_editing_selection_does_not_activate_until_enter(self):
         editor = self.editor
@@ -159,7 +161,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(tree.selection(), ("1",))
         self.assertNotIn("Second", editor.playback_status)
 
-    def test_sidebar_settings_persist_across_navigation_and_reload(self):
+    def test_toolbar_settings_persist_across_navigation_and_reload(self):
         editor = self.editor
         editor.open_page("Conf Control")
         editor.config.insert("end", "\n# draft")
@@ -173,69 +175,74 @@ class WorkbenchTests(unittest.TestCase):
             for control in (editor.connection, editor.reload_button, editor.live_button):
                 self.assertTrue(control.winfo_ismapped())
             self.assertIs(editor.viewport.body.pack_slaves()[-1], editor.pages[name].master)
-            self.assertEqual(editor.tab_marks[name]["bg"], editor.colors.navigation_edge)
+            if name != "Select Module":
+                self.assertEqual(editor.tab_marks[name]["bg"], editor.colors.navigation_edge)
         self.assertTrue(editor.dirty())
         reopened = Store(self.prefs, self.journal, set)
         self.assertEqual(reopened.launch_options, dict.fromkeys(LAUNCH_OPTIONS, True))
 
-    def test_sidebar_order_collapse_and_commands(self):
+    def test_toolbar_order_collapse_and_commands(self):
         e = self.editor
         self.assertEqual(self.root.minsize(), (550, 320))
-        self.assertFalse(e.sidebar.collapsed)
         self.root.geometry("1350x720")
-        e.open_page("Conf Control")
         self.root.update()
+        self.assertEqual(e.page, "Conf Control")
+        self.assertFalse(e.toolbar.collapsed)
         e.config.insert("end", "\n# draft")
         initial = e.config.winfo_width()
-        side_width = e.sidebar.viewport.shell.winfo_width()
-        for collapsed in (False, True, False):
-            if collapsed != e.sidebar.collapsed:
-                e.sidebar.toggle.invoke()
-                self.root.update()
-            self.assertEqual(e.sidebar.collapsed, collapsed)
-            self.assertEqual(e.sidebar.toggle["text"], "Expand sidebar" if collapsed else "Collapse sidebar")
+        for expanded in (True, False):
+            e.expand_button.invoke()
+            self.root.update()
+            self.assertEqual(e.expanded, expanded)
+            self.assertEqual(e.library.winfo_ismapped(), not expanded)
+            self.assertEqual(e.inspector.winfo_ismapped(), not expanded)
             self.assertTrue(e.text().endswith("# draft"))
-            self.assertEqual(e.heading["text"], e.page)
-            self.assertEqual(e.config.winfo_width() - initial, side_width - e.sidebar.viewport.shell.winfo_width())
-            if collapsed:
+            if expanded:
                 self.assertGreater(e.config.winfo_width(), initial + 100)
-            for button in e.sidebar.buttons:
+            else:
+                self.assertEqual(e.config.winfo_width(), initial)
+        for collapsed in (True, False):
+            e.toolbar.view.menu.invoke("Compact navigation")
+            self.root.update()
+            self.assertEqual(e.toolbar.collapsed, collapsed)
+            for name in e.tab_marks:
+                button = e.navigation[name]
                 self.assertEqual(str(button["compound"]), "image" if collapsed else "left")
                 self.assertTrue(button["text"])
                 self.assertTrue(button["image"])
                 self.assertTrue(button.winfo_ismapped())
-            actions = (e.switcher_button, e.reload_button, e.launch_button, e.startup_button, e.live_button)
-            for previous, current in zip(actions, actions[1:]):
-                if current is e.launch_button and not collapsed:
-                    self.assertEqual(current.winfo_y(), previous.winfo_y())
-                    self.assertGreaterEqual(current.winfo_x(), previous.winfo_x() + previous.winfo_width())
-                else:
-                    self.assertGreaterEqual(current.winfo_y(), previous.winfo_y() + previous.winfo_height())
-            self.assertIs(e.reload_button.tk_focusNext(), e.startup_button)  # Launch is disabled in fixtures.
-            self.assertIs(e.startup_button.tk_focusNext(), e.live_button)
+            for control in (e.switcher_button, e.reload_button, e.launch_button, e.toolbar.tools, e.live_button):
+                self.assertTrue(control.winfo_ismapped())
+            self.assertLess(e.switcher_button.winfo_rootx(), e.launch_button.winfo_rootx())
+            self.assertFalse(e.launch_button.instate(["!disabled"]))
         e.show(0)
         self.root.geometry("550x320")
         self.root.update()
         self.assertEqual(self.root.winfo_height(), 320)
-        self.assertTrue(e.sidebar.viewport.vertical.winfo_ismapped())
+        self.assertTrue(e.viewport.vertical.winfo_ismapped())
+        self.assertTrue(e.toolbar.collapsed)
+        e.compare_button.focus_force()
+        self.root.update()
+        self.assertGreater(e.viewport.canvas.yview()[0], 0)
         e.live_button.focus_force()
         self.root.update()
-        self.assertGreater(e.sidebar.viewport.canvas.yview()[0], 0)
+        self.assertGreaterEqual(e.live_button.winfo_rooty(), self.root.winfo_rooty())
         e.live_button.invoke()
         self.assertTrue(e.player.enabled(e.document["active"]))
-        self.assertEqual(e.live_button["text"], "Disable live switching")
+        self.assertTrue(e.live_button.instate(["selected"]))
         e.live_button.invoke()
         self.assertFalse(e.player.enabled(e.document["active"]))
+        self.assertFalse(e.live_button.instate(["selected"]))
         e.error = "Fixture error"
         e.reload_button.invoke()
         self.assertFalse(e.error)
         self.assertIn("Plezy is closed", e.playback_status)
         self.assertIn("Plezy", e.connection["text"])
 
-    def test_rail_keeps_commands_and_focus_labels_through_theme_changes(self):
+    def test_compact_navigation_keeps_focus_labels_through_theme_changes(self):
         e = self.editor
-        e.sidebar.toggle.focus_force()
-        e.sidebar.toggle.invoke()
+        self.root.geometry("1280x800")
+        e.toolbar.view.menu.invoke("Compact navigation")
         self.root.update()
         for name, button in e.navigation.items():
             button.focus_force()
@@ -246,15 +253,87 @@ class WorkbenchTests(unittest.TestCase):
             self.assertEqual(e.page, name)
         e.mode_button.invoke()
         self.root.update()
-        self.assertTrue(e.sidebar.collapsed)
+        self.assertTrue(e.toolbar.collapsed)
+        self.root.geometry("640x400")
+        self.root.update()
         self.assertEqual(str(e.switcher_button["compound"]), "image")
         e.switcher_button.invoke()
         self.root.update()
         self.assertTrue(e.switcher.window.winfo_ismapped())
-        e.sidebar.toggle.invoke()
+        self.root.geometry("1280x800")
+        e.toolbar.view.menu.invoke("Compact navigation")
         self.root.update()
-        self.assertFalse(e.sidebar.collapsed)
+        self.assertFalse(e.toolbar.collapsed)
         self.assertEqual(str(e.switcher_button["compound"]), "left")
+
+    def test_filter_and_reference_preserve_active_and_draft(self):
+        e = self.editor
+        e.show(1)
+        e.config.insert("end", "\n# draft")
+        e.filter.set("FIRST")
+        self.root.update()
+        self.assertEqual(e.preset_tree.get_children(), ("0",))
+        e.filter.set("nothing matches")
+        self.root.update()
+        self.assertTrue(e.no_matches.winfo_ismapped())
+        with patch.object(e, "save") as save:
+            e.use_selected()
+            save.assert_not_called()
+        e.filter.set("")
+        self.root.maxsize(4096, 4096)
+        self.root.geometry("1920x1080")
+        self.root.update()
+        self.assertEqual(e.preset_tree.selection(), ("1",))
+        self.assertEqual(e.active_index(), 0)
+        self.assertTrue(e.reference.winfo_ismapped())
+        self.assertEqual(e.reference_text["state"], "disabled")
+        self.assertEqual(e.reference_text.get("1.0", "end-1c"), "contrast=5")
+        self.assertTrue(e.text().endswith("# draft"))
+        self.assertEqual(e.save_state["text"], "Unsaved edits")
+
+    def test_inline_comparison_changes_playback_without_replacing_edits(self):
+        e = self.editor
+        e.show(0)
+        e.config.insert("end", "\n# local edit")
+        self.assertTrue(e.compare_button.instate(["disabled"]))
+        for side, index in (("A", 1), ("B", 2)):
+            e.pair_inputs[side].current(index)
+            e.pair_inputs[side].event_generate("<<ComboboxSelected>>")
+        self.root.update()
+        self.assertEqual(e.comparison_rows, {"A": 0, "B": 1})
+        self.assertEqual(e.compare_button["text"], "Switch to B")
+        e.compare_button.invoke()
+        self.root.update()
+        self.assertEqual(e.active_index(), 1)
+        self.assertEqual(e.compare_button["text"], "Switch to A")
+        self.assertEqual(e.row, 0)
+        self.assertTrue(e.text().endswith("# local edit"))
+        self.assertTrue(e.dirty())
+
+    def test_startup_dialog_and_quick_menu_share_the_same_options(self):
+        e = self.editor
+        e.toolbar.tools.menu.invoke(0)
+        self.root.update()
+        dialog = self.root.children["startup"]
+        self.assertIs(self.root.grab_current(), dialog)
+
+        def choices(parent):
+            for child in parent.winfo_children():
+                if isinstance(child, ttk.Checkbutton):
+                    yield child
+                yield from choices(child)
+
+        checks = list(choices(dialog))
+        self.assertEqual(len(checks), len(LAUNCH_OPTIONS))
+        for index, (item, option) in enumerate(zip(checks, LAUNCH_OPTIONS)):
+            item.invoke()
+            self.assertTrue(e.store.launch_options[option])
+            e.startup_menu.invoke(index)
+            self.assertFalse(item.instate(["selected"]))
+        dialog.event_generate("<Escape>")
+        self.root.update()
+        self.assertIsNone(self.root.grab_current())
+        self.assertNotIn("startup", self.root.children)
 
     def test_playback_confirmation_survives_pending_selection(self):
         e = self.editor
@@ -324,6 +403,9 @@ class WorkbenchTests(unittest.TestCase):
             e.playing_show = ("series", "Sample series")
             e.update_status()
             self.assertEqual(e.connection["text"], "Playback: Sample series | Preset: First | Shader: NVScaler")
+            self.root.update_idletasks()
+            self.assertTrue(e.playback_summary.winfo_ismapped())
+            self.assertEqual([w["text"] for w in e.toolbar.segments[:3]], ["Sample series", "First", "NVScaler"])
             self.assertEqual(sw.status["text"], "Sample series  ·  NVScaler")
             sw.set_compact(True)
             # Each refresh consumes the previous poll and starts the next one.
@@ -395,7 +477,7 @@ class WorkbenchTests(unittest.TestCase):
         self.root.update()
         self.assertEqual(label["text"], "First line Second line")
         self.assertEqual(e.playback_status, e.error)
-        self.assertEqual(label["bg"], e.colors.bg)
+        self.assertEqual(label["bg"], e.colors.elevated)
         self.assertEqual(label["fg"], e.colors.text)
 
     def test_narrow_layout_keeps_draft_and_reverses_on_resize(self):

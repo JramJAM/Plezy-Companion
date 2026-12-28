@@ -107,7 +107,7 @@ class ThemeTests(unittest.TestCase):
             self.windows.return_value = self.system
             with self.subTest(scale=scale), self.running_editor() as editor:
                 root = editor.root
-                hint = next(w for w in editor.edit_pane.winfo_children() if isinstance(w, tk.Label) and int(w["wraplength"]))
+                hint = editor.code_hint
                 changes = []
 
                 def guard_resize(event):
@@ -153,7 +153,7 @@ class ThemeTests(unittest.TestCase):
             editor.apply_appearance()
             root.update()
             self.assertGreater(tree.winfo_reqwidth(), initial)
-            self.assertTrue(editor.sidebar.collapsed)
+            self.assertTrue(editor.toolbar.collapsed)
             for page in editor.pages:
                 editor.open_page(page)
                 root.update()
@@ -181,7 +181,7 @@ class ThemeTests(unittest.TestCase):
             editor.open_page("Conf Control")
             root.update()
             check_focus(editor.apply_button, view.canvas)
-            check_focus(editor.navigation["Conf Control"], editor.sidebar.viewport.canvas)
+            check_focus(editor.navigation["Conf Control"], view.canvas)
             editor.select_theme(next(iter(editor.appearance.themes)))
             editor.add()
             root.update()
@@ -309,6 +309,13 @@ class ThemeTests(unittest.TestCase):
             self.assertLessEqual(picker.window.winfo_height(), 608)
             cards = list(picker.cards.values())
             line = editor.appearance.typeface().metrics("linespace")
+            self.assertEqual(picker.columns, 1)
+            for card in cards:
+                self.assertEqual(len(card.master.find_withtag("swatch")), 3)
+                self.assertFalse(card.master.find_withtag("preview"))
+                self.assertLessEqual(card.master.winfo_height(), 3 * line)
+            picker.details.invoke()
+            root.update()
             for columns in (3, 2, 1, 3):
                 width = 60 + 18 * line * columns
                 picker.window.geometry(f"{width}x560")
@@ -356,6 +363,11 @@ class ThemeTests(unittest.TestCase):
             self.assertTrue(preview.find_withtag("preview"))
             self.assertLess(picker.columns, 3)
             self.assertTrue(preview.find_withtag("selected"))
+            picker.details.invoke()
+            root.update()
+            self.assertFalse(preview.find_withtag("preview"))
+            self.assertTrue(preview.find_withtag("selected"))
+            self.assertEqual(picker.columns, 1)
 
     def test_palette_tracks_scale_and_contrast(self):
         with self.running_editor() as editor:
@@ -550,6 +562,8 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(picker.window.title(), "Color themes · JAM Plezy Companion")
             self.assertEqual(list(picker.cards), [None, *editor.appearance.themes])
             self.assertTrue(picker.cards[None].master.find_withtag("selected"))
+            picker.details.invoke()
+            root.update()
             sw.open_key_recorder()
             style = ttk.Style(root)
             for key, theme in editor.appearance.themes.items():
@@ -586,7 +600,7 @@ class ThemeTests(unittest.TestCase):
                         self.assertEqual(face.itemcget("edge", "fill"), r["surface"])
                         self.assertEqual(face.itemcget("title", "fill"), editor.colors.panel_text)
                         self.assertEqual(face.itemcget("description", "fill"), editor.colors.panel_muted)
-                    self.assertEqual(editor.connection["bg"], r["appBackground"])
+                    self.assertEqual(editor.connection["bg"], editor.colors.elevated)
                     self.assertEqual(editor.connection["fg"], editor.colors.text)
                     self.assertEqual(style.lookup("Treeview", "background", ["selected"]), r["selectedBackground"])
                     self.assertEqual(style.lookup("Treeview", "bordercolor", ["focus"]), r["focusIndicator"])
@@ -685,7 +699,7 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(editor.colors.overlay_opacity, 0)
             editor.theme_picker.cards[None].invoke()
             self.assertEqual(app.resources, self.windows.return_value)
-            self.assertEqual(editor.colors.button, switched.accents[0])
+            self.assertEqual(editor.colors.button, Colors(switched).button)
             self.assertFalse(editor.mode_button.instate(["disabled"]))
             self.windows.return_value = self.system
             editor.apply_appearance()

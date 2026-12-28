@@ -104,25 +104,13 @@ class Colors:
                       highlight=values["select"], highlight_text=values["selected"],
                       tint=values["panel"], tint_text=values["caption"], rule=values["detail"],
                       heading=readable("accent", "bg", "text"))
+        values.update(number=values["input_text"], favorite=values["panel_accent"])
         if not custom and not resources.high_contrast:
-            for role, amount in (("highlight", .23), ("tint", .11)):
-                surface = blend(values["bg"], values["button"], amount)
-                if contrast(values["text"], surface) >= 4.5:
-                    values[role] = surface
-                    values[role + "_text"] = values["text"]
-            accent = readable("button", "bg", "accent")
-            values["rule"] = blend(values["bg"], accent, .45)
-            values["heading"] = blend(values["text"], accent, .6)
-            values["heading"] = readable("heading", "bg", "text")
-            tint = blend(values["bg"], values["button"], .13)
-            if contrast(tint, values["sidebar_text"]) >= 4.5:
-                values["navigation"] = tint
-                gray = blend(tint, values["sidebar_text"], .64)
-                if contrast(gray, tint) >= 4.5 and contrast(gray, values["sidebar"]) >= 4.5:
-                    values["sidebar_disabled"] = gray
-                else:
-                    values["sidebar_disabled"] = readable("disabled", "navigation", "sidebar_text")
-            values["navigation_edge"] = readable("button", "navigation", "sidebar_focus", 3)
+            values.update(navigation=values["panel"], navigation_edge=values["accent"],
+                          highlight=values["select"], highlight_text=values["selected"],
+                          heading=values["text"], rule=values["border"],
+                          number="#eac291" if resources.dark else "#8a4126",
+                          favorite="#f6cb7a" if resources.dark else "#81510a")
         # Some schemes deliberately give adjacent surfaces the same swatch.
         values["alternate_border"] = (values["strong"] if values["alternate_row"] == values["row"]
                                       else values["border"])
@@ -138,24 +126,31 @@ class Colors:
                           button=highlight, button_text=selected, select=highlight, selected=selected,
                           border=border, warn=ink, disabled=gray, hover=highlight, caption=caption)
         else:
-            panel = blend(bg, text, .075)
-            alternate_row = blend(panel if resources.dark else bg, text, .045)
-            accents = resources.accents
-            accent = next((a for a in accents if all(contrast(a, surface) >= 4.5
-                                                     for surface in (bg, panel, alternate_row))), text)
-            button = accents[0]
-            button_text = max((bg, text), key=lambda x: contrast(x, button))
-            if button == highlight and contrast(button_text, button) < 4.5 and contrast(selected, button) >= 4.5:
-                button_text = selected
-            muted = blend(bg, text, .76)
-            if contrast(muted, alternate_row) < 4.5:
-                muted = text
-            values = dict(bg=panel if resources.dark else bg, sidebar=bg if resources.dark else panel,
-                          panel=panel, alternate_row=alternate_row, input=blend(bg, text, .035), text=text,
-                          muted=muted, accent=accent, select=button, selected=button_text,
-                          button=button, button_text=button_text, border=blend(bg, text, .45),
-                          warn=text, disabled=blend(bg, text, .58), hover=button, caption=text)
+            # Neutral layers keep the system accent reserved for interactive states.
+            dark = resources.dark
+            if dark:
+                bg, text = "#202226", "#eff1f5"
+                panel, field, raised, bar = "#26282d", "#191b1e", "#35383e", "#2e3035"
+                muted, border, edge = "#b0b7c1", "#3c4046", "#50555e"
+            else:
+                bg, text = "#f7f8fb", "#1d232d"
+                panel, field, raised, bar = "#ffffff", "#fcfdff", "#f2f4f8", "#edf0f5"
+                muted, border, edge = "#535f70", "#ced4dd", "#a8b0bd"
+            fallback = "#80caff" if dark else "#195997"
+            accent = next((a for a in resources.accents
+                           if all(contrast(a, surface) >= 4.5 for surface in (bg, panel, field, bar))), fallback)
+            # Keep the user's accent hue, lifting the action fill in dark mode.
+            button = blend(accent, text, .19) if dark else accent
+            button_text = max((field, text), key=lambda x: contrast(x, button))
+            selection = blend(panel, accent, .24 if dark else .14)
+            values = dict(bg=bg, sidebar=panel, panel=panel, alternate_row=blend(panel, text, .018),
+                          input=field, text=text, muted=muted, accent=accent, select=selection,
+                          selected=text, button=button, button_text=button_text, border=border,
+                          warn="#ffca7e" if dark else "#835300", disabled=blend(panel, text, .61),
+                          hover=blend(button, button_text, .07), caption=text)
         strong = values["border"] if contrast(values["border"], values["input"]) >= 3 else values["text"]
+        if not resources.high_contrast:
+            strong = "#6c737e" if resources.dark else "#767f8b"
         values.update(focus=values["accent"], strong=strong, pressed=values["button"],
                       success=values["accent"], error=values["warn"], information=values["accent"])
         values.update(sidebar_text=values["caption"], sidebar_focus=values["focus"],
@@ -165,6 +160,10 @@ class Colors:
         values.update(row=values["bg"], elevated=values["panel"], selected_border=values["focus"],
                       overlay=values["bg"], detail=values["accent"], placeholder=values["muted"],
                       link_hover=values["accent"])
+        if not resources.high_contrast:
+            values.update(elevated=bar, input_border=edge, row=panel, secondary_button=raised,
+                          pressed=blend(button, button_text, .13),
+                          success="#8cdeb5" if dark else "#177045", error="#ff9a9a" if dark else "#a12229")
         return values
 
     def row_background(self, index):
@@ -217,15 +216,15 @@ class Appearance:
         style.map(".", foreground=[("disabled", colors.panel_disabled)],
                   background=[("disabled", colors.panel), ("active", colors.panel)],
                   selectbackground=[("!focus", colors.select)], selectforeground=[("!focus", colors.selected)])
-        style.configure("TEntry", padding=5, bordercolor=colors.input_border, foreground=colors.input_text,
+        style.configure("TEntry", padding=(6, 4), bordercolor=colors.input_border, foreground=colors.input_text,
                         fieldbackground=colors.input, insertcolor=colors.input_text)
         style.map("TEntry", lightcolor=[("focus", colors.focus)], bordercolor=[("focus", colors.focus)],
                   foreground=[("disabled", colors.input_disabled)], fieldbackground=[("disabled", colors.input)],
                   background=[("readonly", colors.input)])
         style.map("TCombobox", bordercolor=[("focus", colors.focus)], background=[("active", colors.panel)],
                   arrowcolor=[("disabled", colors.panel_disabled)])
-        style.configure("TButton", background=colors.secondary_button, foreground=colors.secondary_button_text, bordercolor=colors.strong,
-                        lightcolor=colors.panel, darkcolor=colors.panel, padding=(12, 7), font=self.typeface())
+        style.configure("TButton", background=colors.secondary_button, foreground=colors.secondary_button_text, bordercolor=colors.input_border,
+                        lightcolor=colors.secondary_button, darkcolor=colors.secondary_button, padding=(9, 4), width=0, font=self.typeface())
         style.map("TButton", background=[("disabled", colors.panel), ("pressed", colors.pressed), ("active", colors.select)],
                   foreground=[("disabled", colors.panel_disabled), ("pressed", colors.pressed_text), ("active", colors.selected)],
                   lightcolor=[("pressed", colors.pressed_text)], darkcolor=[("pressed", colors.pressed_text)],
@@ -246,8 +245,8 @@ class Appearance:
         style.map("App.TCheckbutton", background=[("active", colors.bg)])
         line = self.typeface().metrics("linespace")
         style.configure("TCombobox", foreground=colors.input_text, fieldbackground=colors.input, background=colors.panel,
-                        bordercolor=colors.input_border, arrowcolor=colors.panel_muted, lightcolor=colors.border,
-                        darkcolor=colors.border, padding=5, arrowsize=max(14, round(line * .75)))
+                        bordercolor=colors.input_border, arrowcolor=colors.panel_muted, lightcolor=colors.input,
+                        darkcolor=colors.input, padding=(6, 4), arrowsize=max(14, round(line * .75)))
         style.map("TCombobox", foreground=[("disabled", colors.input_disabled), ("readonly", colors.input_text)],
                   fieldbackground=[("disabled", colors.input), ("readonly", colors.input)],
                   lightcolor=[("focus", colors.focus)],
@@ -354,6 +353,8 @@ class Appearance:
         size, bold, fixed, underline = key
         native = font.nametofont("TkFixedFont" if fixed else "TkMenuFont", root=self.root)
         family = self.resources.fixed_family if fixed else self.resources.family
+        if sys.platform == "win32" and not family:
+            family = "Consolas" if fixed else "Segoe UI"
         if fixed:
             size *= self.resources.fixed_ratio
         target.configure(family=family or native.actual("family"), size=self.source.font_size(size, self.resources.scale),

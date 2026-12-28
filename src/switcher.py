@@ -8,6 +8,7 @@ from tkinter import ttk
 from presets import MAX_SWITCHER_OPACITY, MIN_SWITCHER_OPACITY
 import theme_dialogs as messagebox
 from viewport import Viewport
+from workbench import check_indicator, icon, line_mask, put_mask
 from desktop import (
     ALT_OR_SUPER, MODIFIER_KEYS, RESERVED_HOTKEYS, SHORTCUT_SCOPE, WINDOWS,
     KeyboardShortcut, bind_close, native_wayland, recorded_key,
@@ -33,15 +34,15 @@ class ComparisonKeyRecorder:
         bind_close(window, lambda: switcher.finish_key_recorder(False))
         self.viewport = Viewport(window, self.appearance, fit=True)
         area = self.appearance.make(tk.Frame, self.viewport.body, bg=self.colors.bg)
-        area.pack(fill="both", padx=20, pady=16)
+        area.pack(fill="both", padx=16, pady=12)
         label = switcher.editor.label
-        label(area, "Press a key or shortcut", size=14, bold=True).pack(fill="x")
+        label(area, "Press a key or shortcut", size=11, bold=True).pack(fill="x")
         self.field = self.appearance.make(tk.Frame, area, bg=self.colors.input, takefocus=True,
                                           highlightbackground=self.colors.input_border,
                                           highlightcolor=self.colors.focus, highlightthickness=2)
-        self.field.pack(fill="x", pady=(14, 6))
+        self.field.pack(fill="x", pady=(8, 6))
         self.keys = self.appearance.make(tk.Frame, self.field, bg=self.colors.input)
-        self.keys.pack(padx=10, pady=12)
+        self.keys.pack(padx=8, pady=8)
         self.keys.bind("<Button-1>", self.restart)
         self.draw_keys()
         self.field.bind("<KeyPress>", self.press)
@@ -56,17 +57,18 @@ class ComparisonKeyRecorder:
         self.record_navigation = tk.BooleanVar(window)
         ttk.Checkbutton(area, text="Record Tab or Esc as a shortcut", variable=self.record_navigation,
                         style="App.TCheckbutton", command=lambda: self.restart(None)).pack(anchor="w", pady=(0, 6))
-        self.appearance.make(tk.Frame, area, height=1, bg=self.colors.detail).pack(fill="x", pady=(8, 14))
+        self.appearance.make(tk.Frame, area, height=1, bg=self.colors.border).pack(fill="x", pady=(4, 10))
         actions = self.appearance.make(tk.Frame, area, bg=self.colors.bg)
         actions.pack(fill="x")
-        off = ttk.Button(actions, text="Turn off", command=lambda: switcher.finish_key_recorder(True))
+        off = ttk.Button(actions, text="Turn off", command=lambda: switcher.finish_key_recorder(True),
+                         style="Save.TButton")
         off.pack(side="left", padx=(0, 6))
         if current is None:
             off.state(["disabled"])
-        self.save = ttk.Button(actions, text="Save key", style="Accent.TButton", state="disabled",
+        self.save = ttk.Button(actions, text="Save key", style="Use.Accent.TButton", state="disabled",
                                command=lambda: switcher.finish_key_recorder(True, self.candidate))
         self.save.pack(side="right")
-        ttk.Button(actions, text="Cancel", command=lambda: switcher.finish_key_recorder(False)).pack(
+        ttk.Button(actions, text="Cancel", style="Save.TButton", command=lambda: switcher.finish_key_recorder(False)).pack(
             side="right", padx=(0, 6))
 
     def draw_keys(self):
@@ -157,7 +159,7 @@ class FloatingSwitcher:
         self.opacity_job = None
         self.window = window = self.appearance.make(tk.Toplevel, editor.root, bg=self.colors.bg)
         window.withdraw()
-        window.title(f"Preset switcher · {editor.root.title()}")
+        window.title(f"Floating switcher · {editor.root.title()}")
         if WINDOWS:
             window.attributes("-topmost", True)
             window.attributes("-toolwindow", True)
@@ -166,41 +168,24 @@ class FloatingSwitcher:
             manage_switcher(editor.root, window)
         window.resizable(False, False)
         bind_close(window, self.hide)
-        self.configure_styles()
-        window.bind("<<AppearanceChanged>>", self.configure_styles, add="+")
         inner_width = window.winfo_pixels("3.7i")
         self.viewport = Viewport(window, self.appearance, fit=True)
         self.full = container = self.appearance.make(tk.Frame, self.viewport.body, bg=self.colors.bg)
-        container.grid(row=0, column=0, padx=12, pady=(0, 10))
+        container.grid(row=0, column=0, padx=12, pady=8)
         container.columnconfigure(0, minsize=inner_width, weight=1)
 
-        header = self.appearance.make(tk.Frame, container, bg=self.colors.sidebar)
-        header.grid(sticky="ew")
-        for index in (0, 2, 4):
-            header.columnconfigure(index, weight=1)
-        for index in (1, 3):
-            self.appearance.make(tk.Frame, header, bg=self.colors.detail, width=1).grid(
-                row=0, column=index, sticky="ns", pady=6)
-        self.collapse = ttk.Button(header, text="Compact mode", style="Flat.TButton",
-                                   command=lambda: self.set_compact(True))
-        self.collapse.grid(row=0, column=0, sticky="ew")
-        ttk.Button(header, text="Open editor", style="Flat.TButton",
-                   command=editor.show_editor).grid(row=0, column=2, sticky="ew")
-        self.launch_button = ttk.Button(header, text="Launch Plezy", style="Flat.TButton",
-                                        command=lambda: editor.open_plezy(window))
-        self.launch_button.grid(row=0, column=4, sticky="ew")
-        self.rule(container)
+        self.collapse = self.header(container, compact=False)
         self.subtitle_source = tk.StringVar(window)
-        self.selection, self.status = self.readout(container, inner_width)
+        self.selection, self.status = self.readout(container)
         self.rule(container)
         self.build_comparison(container, inner_width)
         self.rule(container)
-        editor.label(container, "Favorites", size=11, bold=True).grid(sticky="w", pady=(6, 3))
+        editor.label(container, "Favorites", bold=True).grid(sticky="w", pady=(0, 5))
 
         self.favorites = self.appearance.make(tk.Frame, container, bg=self.colors.bg)
         self.favorites.grid(sticky="ew")
-        self.favorites.columnconfigure(0, weight=1)
-        self.empty = editor.label(self.favorites, "Select a preset in the editor and click Add favorite.",
+        self.favorites.columnconfigure((0, 1), weight=1, uniform="favorite")
+        self.empty = editor.label(self.favorites, "Select a preset in the editor and choose Add favorite.",
                                   color=self.colors.muted, size=9)
         self.empty.configure(wraplength=inner_width, justify="left")
         self.buttons = {}
@@ -210,30 +195,38 @@ class FloatingSwitcher:
         self.shortcut_note.configure(wraplength=inner_width, justify="left")
         self.shortcut_note.grid(sticky="ew", pady=(2, 0))
 
-        self.rule(container, pady=(6, 4))
+        self.rule(container)
         self.shader_toggle = self.overrides(container)
-        self.rule(container, pady=(4, 6))
+        self.rule(container)
         footer = self.appearance.make(tk.Frame, container, bg=self.colors.bg)
         footer.grid(sticky="ew")
         self.shortcut_var = tk.BooleanVar(window)
-        ttk.Checkbutton(footer, text=f"{SHORTCUT_SCOPE} shortcuts", variable=self.shortcut_var,
-                        command=lambda: editor.set_shortcuts(self.shortcut_var.get()),
-                        style="App.TCheckbutton").pack(side="left")
-        slider = footer
-        if not WINDOWS:
-            slider = self.appearance.make(tk.Frame, container, bg=self.colors.bg)
-            slider.grid(sticky="ew", pady=(4, 0))
-        editor.label(slider, "Opacity", size=9).pack(side="left", padx=(8 if WINDOWS else 0, 5))
+        self.shortcuts = ttk.Checkbutton(footer, text=f"{SHORTCUT_SCOPE} shortcuts", variable=self.shortcut_var,
+                                         command=lambda: editor.set_shortcuts(self.shortcut_var.get()),
+                                         style="Heading.App.TCheckbutton")
+        self.shortcuts.pack(side="left")
+        slider = self.appearance.make(tk.Frame, container, bg=self.colors.bg)
+        slider.grid(sticky="ew", pady=(6, 2))
+        editor.label(slider, "Opacity").pack(side="left", padx=(0, 6))
         self.opacity_percent = editor.label(slider, "", color=self.colors.muted, size=9)
         self.opacity_percent.configure(width=5, anchor="e")
         self.opacity_percent.pack(side="right")
         self.opacity = tk.IntVar(window, value=editor.store.switcher_opacity)
         self.opacity_slider = self.appearance.make(tk.Scale, slider, from_=MIN_SWITCHER_OPACITY, to=MAX_SWITCHER_OPACITY,
                                        orient="horizontal", variable=self.opacity, showvalue=False,
-                                       length=80 if WINDOWS else max(80, inner_width - 122),
-                                       width=9, sliderlength=18, borderwidth=1,
-                                       bg=self.colors.panel, sliderrelief="raised")
-        self.opacity_slider.pack(side="left", fill="x", expand=WINDOWS)
+                                       length=80, width=10, sliderlength=14, borderwidth=0,
+                                       bg=self.colors.button, troughcolor=self.colors.input_border, sliderrelief="flat")
+        self.opacity_slider.pack(side="left", fill="x", expand=True)
+        actions = self.appearance.make(tk.Frame, container, bg=self.colors.bg)
+        actions.grid(sticky="ew", pady=(4, 0))
+        self.launch_button = ttk.Button(actions, text="Launch Plezy", style="Appearance.Flat.TButton",
+                                        command=lambda: editor.open_plezy(window))
+        self.launch_button.pack(side="left")
+        icon(self.launch_button, self.appearance, "play")
+        self.key_button = ttk.Button(actions, text=f"{SHORTCUT_SCOPE} key…", style="Appearance.Flat.TButton",
+                                     command=self.open_key_recorder)
+        self.key_button.pack(side="right")
+        icon(self.key_button, self.appearance, "keyboard")
         if not WINDOWS:
             help_text = editor.label(container, "Click Companion to use in-app keys. The checkbox above "
                                      "controls favorite shortcuts only.",
@@ -243,66 +236,105 @@ class FloatingSwitcher:
         self.apply_opacity()
         self.opacity.trace_add("write", self.opacity_changed)
         self.shortcut_note.grid_remove()
-        self.build_compact(window.winfo_pixels("3.1i"))
+        self.build_compact()
+        self.configure_styles()
+        window.bind("<<AppearanceChanged>>", self.configure_styles, add="+")
         self.show_layout(editor.store.compact_mode)
 
     def configure_styles(self, event=None):
         style = ttk.Style(self.window)
-        colors = self.colors
-        style.configure("Favorite.TButton", anchor="w", padding=(10, 5))
-        style.configure("Active.Favorite.TButton", background=colors.select, foreground=colors.selected,
-                        lightcolor=colors.select, darkcolor=colors.select, bordercolor=colors.selected_border,
-                        focuscolor=colors.selected)
-        style.map("Active.Favorite.TButton", background=[("pressed", colors.pressed), ("active", colors.hover)],
-                  foreground=[("pressed", colors.pressed_text), ("active", colors.hover_text)],
-                  focuscolor=[("pressed", colors.pressed_text), ("active", colors.hover_text)])
+        c = self.colors
+        line = self.appearance.typeface().metrics("linespace")
+        hint = self.appearance.typeface(8, fixed=True).metrics("linespace")
+        size = max(14, line - 2)
+        empty = tk.PhotoImage(master=self.shortcuts, width=size + 6, height=size)
+        empty.put(c.muted, to=(0, 0, size, size))
+        empty.put(c.input, to=(1, 1, size - 1, size - 1))
+        checked = tk.PhotoImage(master=self.shortcuts, width=size + 6, height=size)
+        put_mask(checked, line_mask("check", size), c.button_text, c.button)
+        self.shortcuts.icons = (empty, "selected", checked)
+        self.shortcuts.configure(image=self.shortcuts.icons, compound="left")
+        for panel, name, status, inches in ((self.full, self.selection, self.status, "3.7i"),
+                                             (self.compact, self.compact_name, self.compact_status, "3.1i")):
+            width = max(self.window.winfo_pixels(inches), round(line * (20 if panel is self.full else 17)))
+            panel.columnconfigure(0, minsize=width)
+            name.configure(wraplength=round(width * .56))
+            status.configure(wraplength=round(width * .36))
+            name.subtitles.configure(wraplength=width)
+            prefix = "Full." if panel is self.full else "Compact."
+            for active in (False, True):
+                bg, fg = (c.highlight, c.highlight_text) if active else (c.secondary_button, c.secondary_button_text)
+                suffix = "Active.Favorite.TButton" if active else "Favorite.TButton"
+                style.configure(prefix + suffix, anchor="w", width=0, wraplength=width // 2 - 24,
+                                padding=(5, 2), background=bg, foreground=fg, lightcolor=bg, darkcolor=bg,
+                                bordercolor=c.selected_border if active else c.input_border, focuscolor=fg)
+                style.map(prefix + suffix, background=[("pressed", c.pressed), ("active", bg)],
+                          foreground=[("pressed", c.pressed_text), ("active", fg)],
+                          lightcolor=[("active", bg)], darkcolor=[("active", bg)],
+                          bordercolor=[("focus", c.focus), ("active", c.focus)])
+                if panel is self.full:
+                    style.configure("Hint." + prefix + suffix, padding=(5, 1, 5, hint + 2))
 
-    def rule(self, parent, pady=0):
-        self.appearance.make(tk.Frame, parent, height=1, bg=self.colors.detail).grid(sticky="ew", pady=pady)
+    def rule(self, parent):
+        self.appearance.make(tk.Frame, parent, height=1, bg=self.colors.border).grid(sticky="ew", pady=8)
+
+    def header(self, parent, compact):
+        area = self.appearance.make(tk.Frame, parent, bg=self.colors.bg)
+        area.grid(sticky="ew")
+        button = ttk.Button(area, text="Full switcher" if compact else "Compact mode",
+                            style="Appearance.Flat.TButton", command=lambda: self.set_compact(not compact))
+        button.pack(side="left")
+        icon(button, self.appearance, "switcher")
+        ttk.Button(area, text="Open editor", command=self.editor.show_editor,
+                   style="Appearance.Flat.TButton").pack(side="right")
+        return button
 
     def overrides(self, parent):
         group = self.appearance.make(tk.Frame, parent, bg=self.colors.bg)
         group.grid(sticky="ew")
-        group.columnconfigure(0, weight=1)
         preset = self.editor.preset_override_checkbox(group, "Preset Global Override")
         subtitles = self.editor.global_override_checkbox(group, "Subtitle Global Override")
-        preset.grid(row=0, column=0, sticky="w", pady=2)
-        subtitles.grid(row=1, column=0, sticky="w", pady=2)
         toggle = self.editor.shader_view.checkbox(group, "Auto Shaders")
-        toggle.grid(row=0, column=1, rowspan=2, padx=(8, 0))
+        for widget in (preset, subtitles, toggle):
+            widget.configure(style="Heading.App.TCheckbutton")
+            check_indicator(widget, self.appearance)
+            widget.pack(anchor="w", pady=5)
         return toggle
 
-    def readout(self, parent, width, compact=False):
+    def readout(self, parent):
         area = self.appearance.make(tk.Frame, parent, bg=self.colors.bg)
-        area.grid(sticky="ew", pady=5 if compact else 8)
+        area.grid(sticky="ew", pady=(5, 0))
         area.columnconfigure(0, weight=1)
-        name = self.editor.label(area, "", color=self.colors.accent, size=10 if compact else 11, bold=True)
-        name.configure(wraplength=round(width * .60) if compact else width, justify="left")
+        name = self.editor.label(area, "", color=self.colors.success)
+        name.configure(justify="left")
         name.grid(row=0, column=0, sticky="w")
-        if compact:
-            self.expand = ttk.Button(area, text="Full switcher", command=lambda: self.set_compact(False))
-            self.expand.grid(row=0, column=1, sticky="e", padx=(4, 0))
-        subtitles = self.editor.label(area, "", size=9)
-        subtitles.configure(textvariable=self.subtitle_source, wraplength=width, justify="left")
-        subtitles.grid(row=1, columnspan=2, sticky="w", pady=(2, 0))
+        icon(name, self.appearance, "live")
         status = self.editor.label(area, "", size=9, color=self.colors.muted)
-        status.configure(wraplength=width, justify="left")
-        status.grid(row=2, columnspan=2, sticky="w")
+        status.configure(justify="right")
+        status.grid(row=0, column=1, sticky="e")
+        name.subtitles = self.editor.label(area, "", size=9, color=self.colors.muted)
+        name.subtitles.configure(textvariable=self.subtitle_source, justify="left")
+        name.subtitles.grid(row=1, columnspan=2, sticky="w", pady=(4, 0))
         return name, status
 
-    def build_compact(self, width):
+    def build_compact(self):
         self.compact = self.appearance.make(tk.Frame, self.viewport.body, bg=self.colors.bg)
-        self.compact.grid(row=0, column=0, padx=8, pady=(0, 6))
-        self.compact.columnconfigure(0, minsize=width, weight=1)
-        self.compact_name, self.compact_status = self.readout(self.compact, width, compact=True)
-        self.rule(self.compact, pady=(0, 4))
+        self.compact.grid(row=0, column=0, padx=12, pady=8)
+        self.compact.columnconfigure(0, weight=1)
+        self.expand = self.header(self.compact, compact=True)
+        self.compact_name, self.compact_status = self.readout(self.compact)
+        self.rule(self.compact)
+        self.compact_compare = ttk.Button(self.compact, style="Save.TButton", command=self.editor.toggle_comparison)
+        self.compact_compare.grid(sticky="ew")
+        icon(self.compact_compare, self.appearance, "compare")
+        self.rule(self.compact)
         self.compact_favorites = self.appearance.make(tk.Frame, self.compact, bg=self.colors.bg)
         self.compact_favorites.grid(sticky="ew")
-        for column in (0, 1):
-            self.compact_favorites.columnconfigure(column, weight=1, uniform="favorite")
+        self.compact_favorites.columnconfigure((0, 1), weight=1, uniform="favorite")
+        self.compact_empty = self.editor.label(self.compact_favorites, "Add favorites in the editor.",
+                                               color=self.colors.muted, size=9)
         self.compact_buttons = {}
-        self.compact_compare = ttk.Button(self.compact, style="Accent.TButton", command=self.editor.toggle_comparison)
-        self.compact_compare.grid(sticky="ew", pady=(4, 5))
+        self.rule(self.compact)
         self.compact_shader_toggle = self.overrides(self.compact)
 
     def show_layout(self, compact):
@@ -360,38 +392,39 @@ class FloatingSwitcher:
 
     def build_comparison(self, container, width):
         editor = self.editor
-        body = self.appearance.make(tk.Frame, container, bg=self.colors.panel, padx=8, pady=6)
+        body = self.appearance.make(tk.Frame, container, bg=self.colors.bg)
         body.grid(sticky="ew")
         body.columnconfigure(1, weight=1)
-        self.editor.label(body, "A/B Toggle", bg=self.colors.panel, size=11, bold=True).grid(
-            row=0, columnspan=2, sticky="w", pady=(0, 4))
+        heading = self.appearance.make(tk.Frame, body, bg=self.colors.bg)
+        heading.grid(row=0, columnspan=2, sticky="ew")
+        editor.label(heading, "A/B Toggle", bold=True).pack(side="left")
+        self.key_label = ttk.Button(heading, style="Appearance.Flat.TButton", command=self.open_key_recorder)
+        self.key_label.pack(side="right")
+        icon(self.key_label, self.appearance, "keyboard")
 
         self.preset_names = None
         self.comparison_inputs = {}
+        self.sides = {}
         for row, side in enumerate(("A", "B"), 1):
-            editor.label(body, side, bg=self.colors.panel, color=self.colors.muted, bold=True).grid(row=row, column=0, padx=(0, 8))
+            self.sides[side] = editor.label(body, side, size=9, bold=True)
+            self.sides[side].grid(row=row, column=0, padx=(4, 10))
             picker = ttk.Combobox(body, width=16, state="readonly", style="Switcher.TCombobox", font=self.appearance.typeface())
-            picker.grid(row=row, column=1, sticky="ew", pady=2)
+            picker.grid(row=row, column=1, sticky="ew", pady=3)
             picker.bind("<<ComboboxSelected>>",
                         lambda _, side=side, picker=picker: editor.set_comparison_preset(side, picker.current() - 1))
             self.comparison_inputs[side] = picker
 
-        actions = self.appearance.make(tk.Frame, body, bg=self.colors.panel)
-        actions.grid(row=3, columnspan=2, sticky="ew", pady=(6, 0))
-        self.compare_button = ttk.Button(actions, style="Accent.TButton", command=editor.toggle_comparison, width=12)
-        self.compare_button.pack(side="left", expand=True, fill="x", padx=(0, 4))
-        self.key_button = ttk.Button(actions, text=f"{SHORTCUT_SCOPE} key…", command=self.open_key_recorder)
-        self.key_button.pack(side="right", expand=True, fill="x", padx=(4, 0))
-        self.key_label = editor.label(body, "", bg=self.colors.panel, color=self.colors.muted, size=9)
-        self.key_label.configure(wraplength=width - 20, justify="left")
-        self.comparison_note = editor.label(body, "", bg=self.colors.panel, color=self.colors.muted, size=9)
+        self.compare_button = ttk.Button(body, style="Save.TButton", command=editor.toggle_comparison)
+        self.compare_button.grid(row=3, columnspan=2, sticky="ew", pady=(4, 0))
+        icon(self.compare_button, self.appearance, "compare")
+        self.comparison_note = editor.label(body, "", color=self.colors.muted, size=9)
         self.comparison_note.configure(wraplength=width - 20, justify="left")
         self.desktop_key = None
         if not WINDOWS and not editor.fixture:
             from linux_shortcuts import desktop_shortcut
             self.desktop_key = desktop_shortcut()
             if self.desktop_key:
-                self.desktop_button = ttk.Button(body, command=self.change_desktop_key)
+                self.desktop_button = ttk.Button(body, command=self.change_desktop_key, style="Save.TButton")
                 self.desktop_button.grid(row=6, columnspan=2, sticky="ew", pady=(5, 0))
 
     def change_desktop_key(self):
@@ -411,7 +444,7 @@ class FloatingSwitcher:
                 messagebox.showerror("Desktop shortcut unchanged", str(error), parent=self.window)
             self.editor.update_status()
 
-    def update_comparison(self, names, choices, target, key, unavailable):
+    def update_comparison(self, names, choices, target, key, unavailable, *, active_side=None):
         if names != self.preset_names:
             self.preset_names = names
             values = ["Choose a preset"]
@@ -429,11 +462,9 @@ class FloatingSwitcher:
             index = choices.get(side, -1) + 1
             if picker.current() != index:
                 picker.current(index)
-        if key:
-            self.key_label.configure(text=f"{SHORTCUT_SCOPE} key  ·  " + key.label)
-            self.key_label.grid(row=4, columnspan=2, sticky="ew", pady=(4, 0))
-        else:
-            self.key_label.grid_remove()
+            current = target and active_side == side
+            self.appearance.configure(self.sides[side], fg=self.colors.success if current else self.colors.text)
+        self.key_label.configure(text=key.label if key else f"{SHORTCUT_SCOPE} key…")
         self.compare_button.configure(text=f"Switch to {target}" if target else "Switch A/B",
                                       state="normal" if target else "disabled")
         self.compact_compare.configure(text=f"Switch to {target}" if target else "Switch A/B",
@@ -466,7 +497,7 @@ class FloatingSwitcher:
             return
         recorder.window.destroy()
         if not WINDOWS:
-            self.key_button.focus_set()
+            (self.expand if self.editor.store.compact_mode else self.key_button).focus_set()
         if save:
             self.editor.set_comparison_key(key)
         else:
@@ -490,37 +521,49 @@ class FloatingSwitcher:
         else:
             self.shortcut_note.grid_remove()
         if slots != self.visible_slots:
-            for button, hint in self.buttons.values():
+            for button, _ in self.buttons.values():
                 button.destroy()
-                hint.destroy()
             self.buttons.clear()
             for button in self.compact_buttons.values():
                 button.destroy()
             self.compact_buttons.clear()
             self.visible_slots = slots
-            if slots:
-                self.empty.grid_remove()
-            else:
-                self.empty.grid(sticky="ew")
+            for label in (self.empty, self.compact_empty):
+                if slots:
+                    label.grid_remove()
+                else:
+                    label.grid(sticky="ew", columnspan=2)
             for index, (slot, label) in enumerate(slots.items()):
-                compact_button = ttk.Button(self.compact_favorites, text=label, width=14,
+                compact_button = ttk.Button(self.compact_favorites, text=label,
                                             command=lambda slot=slot: self.editor.use_favorite(slot))
-                compact_button.grid(row=index // 2, column=index % 2, sticky="ew", padx=1, pady=1)
+                compact_button.grid(row=index // 2, column=index % 2, sticky="nsew", padx=2, pady=2)
                 self.compact_buttons[slot] = compact_button
-                button = ttk.Button(self.favorites, text=label, width=20,
+                button = ttk.Button(self.favorites, text=label,
                                     command=lambda slot=slot: self.editor.use_favorite(slot))
-                button.grid(row=slot, column=0, sticky="ew", pady=2)
-                hint = self.editor.label(self.favorites, "", color=self.colors.muted, size=9)
+                button.grid(row=index // 2, column=index % 2, sticky="nsew", padx=2, pady=2)
+                hint = self.appearance.make(tk.Label, button, text=f"Ctrl+Shift+F{slot}", padx=0, pady=0,
+                                            font=self.appearance.typeface(8, fixed=True))
+                hint.bind("<ButtonRelease-1>", lambda event, b=button: self.use_hint(event, b))
                 self.buttons[slot] = button, hint
             if not WINDOWS and self.editor.hotkeys:
                 self.editor.hotkeys.attach(self.window)
         for slot, (button, hint) in self.buttons.items():
             text = ("✓  " if slot == active else "") + slots[slot]
             style = "Active.Favorite.TButton" if slot == active else "Favorite.TButton"
-            button.configure(text=text, style=style)
-            self.compact_buttons[slot].configure(text=text, style=style)
+            button.configure(text=text, style=("Hint.Full." if shortcuts else "Full.") + style)
+            self.compact_buttons[slot].configure(text=text, style="Compact." + style)
             if shortcuts and slot not in unavailable:
-                hint.configure(text=f"Ctrl+Shift+F{slot}")
-                hint.grid(row=slot, column=1, padx=(7, 0))
+                c = self.colors
+                self.appearance.configure(hint, bg=c.highlight if slot == active else c.secondary_button,
+                                          fg=c.highlight_text if slot == active else c.secondary_button_text)
+                hint.place(x=8, rely=1, y=-4, anchor="sw")
             else:
-                hint.grid_remove()
+                hint.place_forget()
+
+    @staticmethod
+    def use_hint(event, button):
+        # The shortcut caption occupies part of the same button. Like a native
+        # button, only act if the pointer is still inside at release.
+        if event.widget.winfo_containing(event.x_root, event.y_root) in (event.widget, button):
+            button.focus_set()
+            button.invoke()
