@@ -26,7 +26,8 @@ class CaptureFileTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        # Match Watcher.start's canonical path even when Windows TEMP uses an alias.
+        self.root = Path(temp.name).resolve(strict=True)
         self.source = self.root / "mpv-shot0001.png"
         self.source.write_bytes(PNG)
         self.destination = self.root / "Organized"
