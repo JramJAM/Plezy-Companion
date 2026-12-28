@@ -139,8 +139,14 @@ For a pre-commit rehearsal, pass the reviewed tree ID from `git write-tree` inst
 
 ## Run independent package checks
 
-On the public repository, open **Actions → Check release packages → Run workflow** and select **main**. The command-line equivalent is `gh workflow run check-release.yml --ref main`. Check that both jobs succeed on the intended commit. A skipped job does not verify a package.
+Open **Actions → Check release packages → Run workflow** on **main**, or use `gh workflow run check-release.yml --ref main`. Pushes to main, pull requests targeting main and a weekly schedule also run checks. Verify that both platforms and CodeQL succeeded on the intended commit. Skipped jobs provide no verification.
 
-The Windows and Linux jobs use standard hosted runners. They exercise portable layouts and simulated playback, build the archives from the selected commit and check their contents. Linux also exercises desktop controls under Xvfb. The job summaries give the revision and SHA-256 digests. Compression versions can differ, so compare extracted contents when comparing builds across environments.
+Each standard runner builds its native portable package, checks its contents, and runs the extracted editor with disposable preferences before and after moving it. Linux uses Xvfb. The summary records the revision and digest. Manual builds are ephemeral. To keep a copy, use the local package commands above at that revision. No Actions artifacts or build caches are requested.
 
-The workflow runs only on manual request. It has read-only repository access, uses no saved build cache and uploads no artifacts. It never creates a tag or publishes a release. Complete the local Windows and Linux checks in this guide and publish the verified local packages from Windows.
+CodeQL scans Python and Actions. Review findings under **Security**. Weekly and manual checks verify action pins and flag newer stable releases. Review upstream changes before updating the commit and version comment together. Runtime dependencies are standard library only. Managed dependency update jobs are omitted because they cannot use the workflow visibility gate.
+
+## Publish a new date tag
+
+Only on an explicit release request, complete the release review and upgrade checks above. The owner can push a new eight-digit Eastern local date tag pointing at main. This triggers publication after checks succeed. Other tag formats, manual checks, moved tags and existing releases are excluded. Keep same-day replacements under the separate reviewed procedure above.
+
+The publisher rebuilds both source packages on one runner, compares their file digests with both tested distributions and creates a draft with generated notes, source and player links, and checksums. It downloads and verifies both assets before publishing and checks the public pair again. Inspect any failed run and draft before retrying. A failed post-publication check requires manual recovery. No workflow rewrites tags or replaces assets.
