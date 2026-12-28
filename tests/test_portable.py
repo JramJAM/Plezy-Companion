@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Portable layouts must work with no source checkout beside them."""
+import hashlib
 import importlib.util
 from pathlib import Path
 import tempfile
@@ -50,6 +51,9 @@ class PortableTests(unittest.TestCase):
                 images = app / "docs/screenshots"
                 self.assertEqual({p.name for p in images.iterdir()},
                                  {p.name for p in (ROOT / "docs/screenshots").iterdir()})
-                self.assertTrue((images / "shader-bands.png").is_file())
+                self.assertTrue((images / "native-shaders.png").is_file())
+                for image in images.iterdir():
+                    relative = image.relative_to(app).as_posix()
+                    self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), portable.SCREENSHOTS[relative])
                 with self.assertRaises(FileExistsError):
                     portable.stage(files, Path(tmp))

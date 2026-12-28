@@ -23,6 +23,17 @@ REVIEWED_CATALOG_UPDATES = frozenset({
 EVENTS = ("pre-commit", "commit-msg", "pre-push")
 # Exact captures approved after visual review. Never allow arbitrary binary images.
 SCREENSHOTS = {
+    "docs/screenshots/native-compact-switcher.png": "c20eb789c5b6a7dcf26bd6a473595289e04a52f61046cefc2e399c0ab5c59bf8",
+    "docs/screenshots/native-conf.png": "3572b14cfe1b2fad03ef3315fa3c1f43dcdb4acc6f51f043994080515034ca4f",
+    "docs/screenshots/native-manager.png": "fb523cfee361428da5243e0d4cabd8c9c1f3d2862cca6281cea1b1d9cf19b446",
+    "docs/screenshots/native-modules.png": "7a198e77ae0afeabf5fc1ac19e139e4e761c1c6412009d1731735e7e6566042b",
+    "docs/screenshots/native-shaders.png": "44c01be33545243d3e0e098f3e4e370bf592ccd1a67d62197bacbe87293e87e0",
+    "docs/screenshots/native-shows.png": "6664ba603ac6a2cb0d83ccb9423c0327ed9621cf7f360688fe83f4fa789ada77",
+    "docs/screenshots/native-sorter.png": "a6a7373eb377cb45f0ccad36d7620c3d6d1df9d189523eea1e32fbbe7ebbec0c",
+    "docs/screenshots/native-startup.png": "a5f14897e454637277a880c786a4d6746dfd2cd20a9712394c8ff2fc757c7ace",
+    "docs/screenshots/native-subtitles.png": "e2344a25c1bd14cf9e2cc7a1eb30d82d2a60d0999d7a338bc1f2c8c1bb231ae1",
+    "docs/screenshots/native-switcher.png": "fc972b32eafa8a78c594486e50d7205ed5bbe1b187781ad21f512e4346abbd14",
+    "docs/screenshots/native-themes.png": "6677fe87523c0872c08e5f5d288b193c9c7a95301afc88dd4607139c8492a594",
     "docs/screenshots/compact-switcher-light.png": "e40fe8593af304e0b20cd54547126e25b1b05819aa56de7915d86686c6235d4b",
     "docs/screenshots/floating-switcher-light.png": "cd03edba0e9f6483eee630780179d687130fe839c6208c92a5acda477945c446",
     "docs/screenshots/manage-themes-light.png": "fac812c5c45a9ddc7d2d661bfb9cab61f729a23a06a10dae162e5f84fab053a5",

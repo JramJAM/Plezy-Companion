@@ -1,0 +1,63 @@
+name: Check release packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: companion-release-checks
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'JramJAM/Plezy-Companion' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/main'
+    name: Verify ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-2025
+          - platform: Linux
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Test playback, shaders, screenshot handling and both portable layouts
+        working-directory: tests
+        run: >-
+          python -B -m unittest -v test_auto_shaders test_capture_files
+          test_capture_metadata test_organizer test_playback.LiveTests
+          test_portable test_preferences_video test_video_playback
+      - name: Test the desktop interface on a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v xvfb-run || ! command -v xauth; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends xvfb xauth
+          fi
+          cd tests
+          XDG_SESSION_TYPE=x11 xvfb-run -a -s "-screen 0 1920x1200x24" \
+            python -B -m unittest -v test_workbench test_compact_subtitles test_switcher_ui
+      - name: Build and verify Windows ZIP
+        if: runner.os == 'Windows'
+        run: python -I -B tools/package.py --revision "${{ github.sha }}"
+      - name: Build and verify Linux TAR.GZ
+        if: runner.os == 'Linux'
+        run: python -I -B tools/package.py --linux --revision "${{ github.sha }}"
+      - name: Record revision and package digest
+        shell: bash
+        run: |
+          echo "Verified commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum dist/packages/* | tee -a "$GITHUB_STEP_SUMMARY"
