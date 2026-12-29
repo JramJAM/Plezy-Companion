@@ -198,6 +198,23 @@ class GitPrivacyTests(GitFixture):
         self.git("add", "notes.txt")
         self.git("commit", "-m", "Add notes", blocked=True)
 
+    def test_only_exact_reviewed_jam_collection_is_allowed(self):
+        # A word in the verified public asset can also occur in a private profile.
+        profile = Path(self.env["LOCALAPPDATA"]) / "Plezy MPV Preset Editor" / "changes.json"
+        profile.write_text(json.dumps({"screenshots": {"host": "Strawberry"}}))
+        asset = self.repo / git_privacy.THEMES_PATH
+        asset.parent.mkdir()
+        asset.write_bytes((GUARD.parents[2] / git_privacy.THEMES_PATH).read_bytes())
+        self.git("add", git_privacy.THEMES_PATH)
+        self.git("commit", "-m", "Add public theme library")
+        (self.repo / "copy.txt").write_bytes(asset.read_bytes())
+        self.git("add", "copy.txt")
+        self.git("commit", "-m", "Copy under another name", blocked=True)
+        self.git("restore", "--staged", "copy.txt")
+        asset.write_text('{"themes":[]}')
+        self.git("add", git_privacy.THEMES_PATH)
+        self.git("commit", "-m", "Replace with local library", blocked=True)
+
     def legacy_catalog(self):
         # Reproduce the rules of older revisions in this disposable repository only.
         with (self.repo / ".gitignore").open("a") as rules:

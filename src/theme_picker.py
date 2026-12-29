@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Scrollable theme choices shared by the Windows and Linux desktop editors."""
+import locale
 import tkinter as tk
 from tkinter import filedialog, ttk
 
 from appearance import Colors, contrast, desktop_style
 import theme_dialogs as dialogs
-from theme_library import read_import, load_themes
-from workbench import MODULES, PATHS, module_icon, rounded
-from viewport import AutoScrollbar, wheel_steps
+from theme_library import export_name, partner
+from workbench import MODULES, PATHS, mode_mask, module_icon, put_mask, rounded
+from viewport import AutoScrollbar, Viewport, wheel_steps
 from desktop import WINDOWS, bind_close, native_wayland, work_area
 
 
@@ -24,8 +25,8 @@ def preview(canvas, app, theme, left, top, right):
     c = Colors(app.resources, theme)
     title, small = app.typeface(8, bold=True), app.typeface(8)
     unit = title.metrics("linespace")
-    pad = round(unit * .65)
-    height = round(unit * 2.2)
+    pad = round(unit * .52)
+    height = round(unit * 1.60)
     y = top + height // 2
     bottom = top + (1 + len(MODULES)) * height
     rounded(canvas, left, top, right, bottom, 6, fill=c.sidebar, tags="preview")
@@ -43,7 +44,7 @@ def preview(canvas, app, theme, left, top, right):
         bg = c.row_background(i)
         canvas.create_rectangle(left, edge, right, edge + height, fill=bg, outline="")
         canvas.create_line(left, edge, right, edge, fill=c.border)
-        size = round(unit * 1.55)
+        size = round(unit * 1.2)
         ink = c.panel_accent if contrast(c.panel_accent, bg) >= 3 else c.panel_text
         module_icon(canvas, name, size, ink, bg, left + pad, y - size // 2)
         x = left + 2 * pad + size
@@ -58,177 +59,348 @@ def preview(canvas, app, theme, left, top, right):
     return bottom
 
 
-class ThemePicker:
-    def __init__(self, editor):
-        self.editor = editor
-        self.app = app = editor.appearance
-        self.window = window = app.make(tk.Toplevel, editor.root, bg=editor.colors.bg)
-        window.withdraw()
-        window.title(f"Color themes · {editor.root.title()}")
-        window.transient(editor.root)
-        bind_close(window, self.close)
-        window.bind("<Escape>", lambda _: self.back() if self.manager else self.close())
-        self.manager = None
-        self.detailed = False
-        self.size_window()
-        self.page = page = app.make(tk.Frame, window, bg=editor.colors.bg)
-        page.pack(fill="both", expand=True)
-        self.header = app.make(tk.Frame, page, bg=editor.colors.bg)
-        self.header.pack(fill="x", padx=16, pady=(16, 8))
-        self.note = editor.label(self.header, "Choose a theme to apply it immediately.", color=editor.colors.muted)
-        self.note.configure(justify="left")
-        self.note.pack(fill="x")
-        self.status = editor.label(self.header, "", color=editor.colors.muted, size=9)
-        self.status.configure(justify="left")
-        self.header.bind("<Configure>", lambda e: self.fit_header(e.width))
-        footer = app.make(tk.Frame, page, bg=editor.colors.bg)
-        footer.pack(side="bottom", fill="x", padx=16, pady=(8, 16))
-        self.manage = ttk.Button(footer, text="Add/Remove Themes", command=self.open_manager, style="Save.TButton")
-        self.manage.pack(side="left")
-        self.done = ttk.Button(footer, text="Done", command=self.close, style="Use.Accent.TButton")
-        self.done.pack(side="right")
-        self.details = ttk.Button(footer, text="Details", command=self.toggle_details, style="Save.TButton")
+def short_text(text, limit=120):
+    """Keep opaque imported names on one line without modifying stored metadata."""
+    text = " ".join(text.replace("\x00", " ").splitlines())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
 
-        body = app.make(tk.Frame, page, bg=editor.colors.bg)
-        body.pack(fill="both", expand=True, padx=(12, 4))
+
+def fit_text(text, font, width):
+    text = short_text(text)
+    if font.measure(text) <= width:
+        return text
+    low, high = 0, len(text)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if font.measure(text[:mid] + "…") <= width:
+            low = mid
+        else:
+            high = mid - 1
+    return text[:low] + "…"
+
+
+class PaletteDialog:
+    """Common window ownership, tooltips and JSON export for both dialogs."""
+
+    def __init__(self, editor, owner, title):
+        self.editor, self.owner = editor, owner
+        self.app = app = editor.appearance
+        self.window = window = app.make(tk.Toplevel, owner, bg=app.colors.bg)
+        window.withdraw()
+        window.title(title)
+        window.transient(owner)
+        bind_close(window, self.close)
+        window.bind("<Escape>", lambda _: self.escape())
+        if not WINDOWS and editor.hotkeys:
+            editor.hotkeys.attach(window)
+        self.tip = app.make(tk.Label, window, font=app.typeface(9), padx=6, pady=4, justify="left",
+                            highlightthickness=1, highlightbackground=app.colors.strong,
+                            bg=app.colors.elevated, fg=app.colors.caption)
+        self.tip_job = None
+        self.menu = None
+        # On XWayland an override-redirect window can obscure the modal itself.
+        if WINDOWS:
+            self.shade = app.make(tk.Toplevel, owner, bg=app.colors.overlay, takefocus=False)
+            self.shade.withdraw()
+            self.shade.overrideredirect(True)
+            self.shade.transient(owner)
+            self.binding = owner.bind("<Configure>", self.dim, add="+")
+            window.bind("<<AppearanceChanged>>", self.dim, add="+")
+
+    def dim(self, event=None):
+        if event and event.widget not in (self.owner, self.window):
+            return
+        owner, opacity = self.owner, self.app.colors.overlay_opacity
+        if not opacity or not owner.winfo_viewable():
+            self.shade.withdraw()
+            return
+        self.shade.geometry(f"{owner.winfo_width()}x{owner.winfo_height()}+{owner.winfo_rootx()}+{owner.winfo_rooty()}")
+        self.shade.attributes("-alpha", opacity)
+        if not self.shade.winfo_viewable():
+            self.shade.deiconify()
+            self.window.lift(self.shade)
+
+    def size(self, width, height):
+        root = self.owner
+        left, top, right, bottom = work_area(root)
+        scale = max(1, self.app.typeface().metrics("linespace") / 17)
+        width = min(round(width * scale), right - left - 32)
+        height = min(round(height * scale), bottom - top - 72)
+        x = max(left, min(right - width, root.winfo_rootx() + (root.winfo_width() - width) // 2))
+        y = max(top + 32, min(bottom - height, root.winfo_rooty() + (root.winfo_height() - height) // 2))
+        self.window.geometry(f"{width}x{height}" if native_wayland(root) else f"{width}x{height}+{x}+{y}")
+
+    def show(self):
+        self.window.deiconify()
+        self.window.update_idletasks()
+        if WINDOWS:
+            self.dim()
+        self.window.grab_set()
+
+    def destroy(self):
+        self.hide_tip()
+        if WINDOWS:
+            self.owner.unbind("<Configure>", self.binding)
+            self.shade.destroy()
+        self.window.destroy()
+
+    def hide_tip(self, event=None):
+        if self.tip_job:
+            self.window.after_cancel(self.tip_job)
+            self.tip_job = None
+        self.tip.place_forget()
+
+    def tooltip(self, widget):
+        def show():
+            self.tip_job = None
+            if widget.winfo_exists() and widget.winfo_viewable():
+                self.tip.configure(text=widget.help_text, wraplength=min(self.window.winfo_width() - 24, 480))
+                x = widget.winfo_rootx() - self.window.winfo_rootx()
+                y = widget.winfo_rooty() - self.window.winfo_rooty() + widget.winfo_height() + 3
+                if y + self.tip.winfo_reqheight() >= self.window.winfo_height():
+                    y -= widget.winfo_height() + self.tip.winfo_reqheight() + 6
+                self.tip.place(x=max(0, min(x, self.window.winfo_width() - self.tip.winfo_reqwidth())), y=max(0, y))
+                self.tip.lift()
+
+        def schedule(event):
+            self.hide_tip()
+            self.tip_job = self.window.after(650, show)
+
+        widget.bind("<Enter>", schedule, add="+")
+        for event in ("<Leave>", "<ButtonPress>", "<FocusOut>"):
+            widget.bind(event, self.hide_tip, add="+")
+
+    def export_menu(self, widget, key, event=None):
+        self.hide_tip()
+        if self.menu:
+            self.menu.destroy()
+        c = self.app.colors
+        self.menu = menu = tk.Menu(self.window, tearoff=False, font=self.app.typeface(),
+                                   background=c.panel, foreground=c.panel_text,
+                                   activebackground=c.select, activeforeground=c.selected)
+        if key is not None:
+            menu.add_command(label="Export theme…", command=lambda: self.export(key, "single"))
+            if partner(self.app.themes, self.app.themes[key]):
+                menu.add_command(label="Export light and dark together…", command=lambda: self.export(key, "pair"))
+                menu.add_command(label="Export light and dark separately…", command=lambda: self.export(key, "split"))
+            menu.add_separator()
+        menu.add_command(label="Export whole collection…", command=lambda: self.export(None, "collection"))
+        if event and event.type == tk.EventType.ButtonPress:
+            menu.tk_popup(event.x_root, event.y_root)
+        else:
+            menu.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height(), 0)
+        return "break"
+
+    def export(self, theme_id, kind):
+        if kind == "split":
+            path = filedialog.askdirectory(parent=self.window, mustexist=True,
+                                           title="Export light and dark separately — choose a folder without matching files")
+        else:
+            path = filedialog.asksaveasfilename(
+                parent=self.window, title="Export themes — choose a new filename", defaultextension=".json",
+                initialfile=export_name(self.app.themes.get(theme_id), kind), filetypes=[("JSON files", "*.json")])
+        if not path:
+            return
+        try:
+            files = self.editor.store.palette.export(path, theme_id, kind)
+        except (OSError, ValueError) as error:
+            dialogs.showerror("Could not export themes", str(error), parent=self.window)
+            return
+        message = "Exported " + " and ".join(item.name for item in files) + "."
+        if isinstance(self, ThemeManager):
+            self.feedback(message)
+        else:
+            dialogs.showinfo("Export themes", message, parent=self.window)
+
+
+class ThemePicker(PaletteDialog):
+    def __init__(self, editor):
+        super().__init__(editor, editor.root, f"Color themes · {editor.root.title()}")
+        window, app = self.window, self.app
+        self.manager = None
+        self.compact = not app.themes
+        self.size_window()
+        self.header = app.make(tk.Frame, window, bg=app.colors.bg)
+        self.header.pack(fill="x", padx=20, pady=(14, 8))
+        self.title = editor.label(self.header, "Color themes", size=16, bold=True)
+        self.note = editor.label(self.header, "", color=app.colors.muted)
+        self.note.configure(justify="left")
+        self.warning = editor.label(self.header, "", color=app.colors.muted, size=9)
+        self.warning.configure(justify="left")
+        self.header.bind("<Configure>", lambda e: self.fit_header(e.width))
+
+        body = app.make(tk.Frame, window, bg=app.colors.bg)
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
-        self.canvas = canvas = app.make(tk.Canvas, body, bg=editor.colors.bg, highlightthickness=0)
+        self.canvas = canvas = app.make(tk.Canvas, body, bg=app.colors.bg, highlightthickness=0)
         bar = AutoScrollbar(body, command=canvas.yview)
         canvas.configure(yscrollcommand=bar.set)
         bar.grid(row=0, column=1, sticky="ns")
         canvas.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        self.grid = app.make(tk.Frame, canvas, bg=editor.colors.bg)
+        self.grid = app.make(tk.Frame, canvas, bg=app.colors.bg)
         self.content = canvas.create_window(0, 0, anchor="nw", window=self.grid)
         canvas.bind("<Configure>", self.resize)
 
+        footer = app.make(tk.Frame, window, bg=app.colors.bg)
+        footer.pack(side="bottom", fill="x", padx=20, pady=(8, 14))
+        self.status = editor.label(footer, "", color=app.colors.muted)
+        self.tooltip(self.status)
+        self.actions = app.make(tk.Frame, footer, bg=app.colors.bg)
+        self.manage = ttk.Button(self.actions, text="Add/remove themes", command=self.open_manager)
+        self.manage.pack(side="left", padx=(0, 8))
+        self.done = ttk.Button(self.actions, text="Done", command=self.close, style="Accent.TButton", width=7)
+        self.done.pack(side="left")
+        footer.columnconfigure(0, weight=1)
+        footer.bind("<Configure>", lambda e: self.fit_footer(e.width))
+        body.pack(fill="both", expand=True, padx=(16, 4))
+
         def scroll(event):
-            if not self.manager:
-                canvas.yview_scroll(wheel_steps(event), "units")
+            self.hide_tip()
+            canvas.yview_scroll(wheel_steps(event), "units")
 
         window.bind("<MouseWheel>", scroll)
         if window.tk.call("tk", "windowingsystem") == "x11":
             window.bind("<Button-4>", scroll)
             window.bind("<Button-5>", scroll)
-
+        for key in ("Prior", "Next"):
+            window.bind(f"<{key}>", lambda e: canvas.yview_scroll(1 if e.keysym == "Next" else -1, "pages"))
         self.layout_width = 0
         self.columns = 1
         self.cards = {}
-        self.build_cards()
+        self.toggles = {}
+        self.catalog = None
+        self.dark = None
         self.refresh()
-        for key in ("Prior", "Next"):
-            window.bind(f"<{key}>", lambda e: not self.manager and canvas.yview_scroll(
-                1 if e.keysym == "Next" else -1, "pages"))
-        if not WINDOWS and editor.hotkeys:
-            editor.hotkeys.attach(window)
-        window.deiconify()
-        window.update_idletasks()
-        window.grab_set()
-        self.cards[app.theme_id].focus_set()
-        self.reveal(self.cards[app.theme_id])
+        self.show()
+        self.focus_current()
 
     def size_window(self):
-        root = self.editor.root
-        left, top, right, bottom = work_area(root)
-        scale = max(1, self.app.typeface().metrics("linespace") / 17)
-        rows = min(8, len(self.app.themes) + 1)
-        compact_height = max(232, 98 + rows * 54)
-        width = min(round((1040 if self.detailed else 440) * scale), right - left - 32)
-        height = min(round((820 if self.detailed else compact_height) * scale), bottom - top - 72)
-        x = max(left, min(right - width, root.winfo_rootx() + (root.winfo_width() - width) // 2))
-        y = max(top + 32, min(bottom - height, root.winfo_rooty() + (root.winfo_height() - height) // 2))
-        self.window.geometry(f"{width}x{height}" if native_wayland(root) else f"{width}x{height}+{x}+{y}")
-
-    def toggle_details(self):
-        self.detailed = not self.detailed
-        self.size_window()
-        self.refresh()
-        self.window.update_idletasks()
-        self.reveal(self.cards[self.app.theme_id])
-
-    def build_cards(self):
-        app, editor = self.app, self.editor
-        for card in self.cards.values():
-            card.master.destroy()
-        self.cards.clear()
-        for key, theme in [(None, None), *app.themes.items()]:
-            row = app.make(tk.Canvas, self.grid, height=1, width=1, bg=editor.colors.bg,
-                           highlightthickness=0, cursor="hand2")
-            # Use a real button as the focus and keyboard target for each card.
-            card = tk.Button(row, text=theme.name if theme else "System Default", relief="flat", bd=0,
-                             highlightthickness=0, padx=0, pady=0, takefocus=True, cursor="hand2",
-                             font=app.typeface(), anchor="w", justify="left",
-                             command=lambda k=key: editor.select_theme(k))
-            card.bind("<FocusIn>", lambda e: self.focus(e.widget))
-            card.bind("<FocusOut>", lambda e: self.outline(e.widget))
-            card.bind("<Enter>", lambda e: self.outline(e.widget, True))
-            card.bind("<Leave>", lambda e: self.outline(e.widget))
-            card.bind("<Return>", self.activate)
-            row.bind("<ButtonRelease-1>", lambda e, b=card: self.choose(b))
-            row.bind("<Enter>", lambda e, b=card: self.outline(b, True))
-            row.bind("<Leave>", lambda e, b=card: self.outline(b))
-            for direction in ("Left", "Right", "Up", "Down", "Home", "End"):
-                card.bind("<" + direction + ">", self.navigate)
-            self.cards[key] = card
-
-    def open_manager(self):
-        try:
-            load_themes(self.editor.store.custom_themes, strict=True)
-        except ValueError:
-            dialogs.showerror("Check saved themes", "Keep a copy of changes.json and repair or restore "
-                              "the custom_themes list before changing it.", parent=self.window)
-            return
-        self.page.pack_forget()
-        self.manager = ThemeManager(self)
-        self.refresh()
-        self.window.update_idletasks()
-        self.manager.add.focus_set()
-
-    def back(self):
-        focused = self.window.focus_get() is not None
-        self.manager.frame.destroy()
-        self.manager = None
-        self.page.pack(fill="both", expand=True)
-        self.window.update_idletasks()
-        self.refresh()
-        if focused and not WINDOWS:
-            # X11 can drop focus when the focused tree is destroyed.
-            self.manage.after_idle(self.manage.focus_force)
-        else:
-            self.manage.focus_set()
-        self.reveal(self.cards[self.app.theme_id])
+        self.size(*((640, 282) if self.compact else (1056, 730)))
 
     def fit_header(self, width):
-        self.note.configure(wraplength=width)
-        self.status.configure(wraplength=width)
+        inline = width >= self.title.winfo_reqwidth() + self.app.typeface().measure(self.note["text"]) + 28
+        self.title.grid(row=0, column=0, sticky="w")
+        self.note.grid(row=0 if inline else 1, column=1 if inline else 0,
+                       padx=(14 if inline else 0, 0), sticky="w")
+        self.note.configure(wraplength=0 if inline else max(1, width - 6))
+        self.warning.configure(wraplength=max(1, width - 6))
+
+    def fit_footer(self, width):
+        inline = width >= self.actions.winfo_reqwidth() + self.app.typeface().measure("System Default selected.") + 32
+        self.actions.grid(row=0 if inline else 1, column=1, sticky="e")
+        self.status.grid(row=0, column=0, columnspan=1 if inline else 2, sticky="w", pady=3)
+        available = width - (self.actions.winfo_reqwidth() if inline else 0) - 12
+        self.status.configure(text=fit_text(self.status.help_text, self.app.typeface(), available))
+
+    def open_manager(self):
+        if self.manager:
+            self.manager.window.lift()
+        else:
+            self.hide_tip()
+            self.manager = ThemeManager(self)
+
+    def escape(self):
+        self.close()
 
     def close(self):
+        if self.manager:
+            self.manager.window.lift()
+            return
         if self.editor.theme_picker is self:
             self.editor.theme_picker = None
-        self.window.destroy()
+        self.destroy()
         button = self.editor.theme_button
         if native_wayland(button):
-            # Destroying the picker clears Tk's keyboard focus. Restore the
-            # widget within Companion while the compositor activates its owner.
             button.focus_force()
         else:
             button.focus_set()
 
-    def activate(self, event):
-        self.choose(event.widget)
-        return "break"
+    def focus_current(self):
+        if self.manager:
+            self.manager.window.lift()
+            self.manager.add.focus_set()
+            return
+        card = self.cards.get(self.app.theme_id, self.cards[None])
+        card.focus_set()
+        self.reveal(card)
+
+    def build_cards(self):
+        """A pair owns one card. Preserve explicit previews across unrelated library edits."""
+        previews = {key for key in self.toggles if self.catalog[key].dark != self.dark}
+        for card in self.cards.values():
+            card.master.destroy()
+        self.catalog = self.app.themes
+        self.rows = [self.new_card(None, None)]
+        seen = set()
+        for theme in self.catalog.values():
+            if theme.id in seen:
+                continue
+            other = partner(self.catalog, theme)
+            if other:
+                seen.add(other.id)
+                if other.id in previews or (theme.id not in previews and other.dark == self.dark):
+                    theme, other = other, theme
+            self.rows.append(self.new_card(theme, other))
+
+    def new_card(self, theme, other):
+        app = self.app
+        row = app.make(tk.Canvas, self.grid, height=1, width=1, bg=app.colors.bg,
+                       highlightthickness=0, cursor="hand2")
+        card = tk.Button(row, relief="flat", bd=0, highlightthickness=0, padx=0, pady=0,
+                         takefocus=True, cursor="hand2", anchor="w", justify="left")
+        card.theme, card.other = theme, other
+        card.configure(command=lambda: self.choose(card))
+        card.bind("<FocusIn>", lambda e: self.focus(card))
+        card.bind("<FocusOut>", lambda e: self.outline(card))
+        card.bind("<Return>", self.activate)
+        card.bind("<KP_Enter>", self.activate)
+        row.bind("<ButtonRelease-1>", lambda e: self.choose(card))
+        for widget in (card, row):
+            widget.bind("<Enter>", lambda e: self.outline(card, True))
+            widget.bind("<Leave>", lambda e: self.outline(card))
+            self.tooltip(widget)
+        for direction in ("Left", "Right", "Up", "Down", "Home", "End"):
+            card.bind("<" + direction + ">", self.navigate)
+        card.toggle = None
+        if other:
+            card.toggle = toggle = ttk.Button(row, command=lambda: self.toggle(card), compound="left")
+            toggle.bind("<FocusIn>", lambda e: self.reveal(card))
+            toggle.bind("<KP_Enter>", self.activate)
+            self.tooltip(toggle)
+        if theme:
+            for widget in (row, card, card.toggle):
+                if widget:
+                    for event in ("<Button-3>", "<Shift-F10>", "<Menu>"):
+                        widget.bind(event, lambda e: self.export_menu(e.widget, card.theme.id, e))
+        return card
+
+    def toggle(self, card):
+        card.theme, card.other = card.other, card.theme
+        card.toggle.focus_set()
+        self.refresh()
+        self.reveal(card)
 
     def choose(self, card):
+        self.hide_tip()
         card.focus_set()
-        card.invoke()
+        self.editor.select_theme(card.theme.id if card.theme else None)
         self.reveal(card)
+
+    def activate(self, event):
+        event.widget.invoke()
+        return "break"
 
     def navigate(self, event):
         cards = list(self.cards.values())
         index = cards.index(event.widget)
-        target = {"Left": index - 1, "Right": index + 1, "Up": index - self.columns,
-                  "Down": index + self.columns if index else 1, "Home": 0, "End": len(cards) - 1}[event.keysym]
-        self.choose(cards[max(0, min(target, len(cards) - 1))])
+        last = len(cards) - 1
+        down = 1 if not index else index + self.columns
+        if index and (index - 1) // self.columns == (last - 1) // self.columns:
+            down = index
+        target = {"Left": index - 1, "Right": index + 1, "Up": max(0, index - self.columns),
+                  "Down": min(last, down), "Home": 0, "End": last}[event.keysym]
+        if 0 <= target <= last:
+            self.choose(cards[target])
         return "break"
 
     def focus(self, card):
@@ -243,17 +415,16 @@ class ThemePicker:
         ink = colors.focus if focus else colors.selected_border if selected else colors.border
         if (focus or selected) and contrast(ink, card["bg"]) < 3:
             ink = card["fg"]
-        row.itemconfigure("border", outline=ink, width=2 if focus else 1)
+        row.itemconfigure("border", outline=ink, width=2 if focus or selected else 1)
 
     def reveal_focus(self):
         current = self.window.focus_get()
-        if current in self.cards.values():
+        if current in self.cards.values() or current in self.toggles.values():
             self.reveal(current)
 
     def reveal(self, card):
         top = self.canvas.canvasy(0)
         height = self.canvas.winfo_height()
-        # During reflow Tk has not yet assigned the new widget geometry.
         bounds = card.master.place_info()
         if not bounds:
             return
@@ -276,8 +447,8 @@ class ThemePicker:
         line = self.app.typeface().metrics("linespace")
         self.layout_width = width
         gap = round(.7 * line)
-        self.columns = max(1, min(3, width // (16 * line + gap))) if self.detailed else 1
-        cards = list(self.cards.items())
+        self.columns = max(1, min(3, width // max(300, 17 * line)))
+        cards = list(self.cards.values())
         y = 4
         y += self.draw_row(cards[:1], width, y, gap, 1) + gap
         for start in range(1, len(cards), self.columns):
@@ -286,81 +457,75 @@ class ThemePicker:
         self.content_height = y - gap + 4
         self.grid.configure(height=self.content_height)
         self.canvas.configure(scrollregion=(0, 0, width, self.content_height))
-        self.canvas.delete("hint")
-        if not self.app.themes:
-            self.canvas.create_text(width // 2, self.content_height + gap, anchor="n", justify="center",
-                                    text="Use Add/Remove Themes to import a JSON theme or collection.",
-                                    font=self.app.typeface(), fill=self.app.colors.muted, width=width - 16,
-                                    tags="hint")
-            self.canvas.configure(scrollregion=(0, 0, width, self.canvas.bbox("hint")[3] + gap))
-        # Moving the embedded frame during a scroll must not pull focus back into view.
         self.reveal_focus()
 
     def draw_row(self, group, width, y, gap, columns):
         cell = (width - 8 - gap * (columns - 1)) // columns
-        height = max(self.draw_content(key, card, cell) for key, card in group)
-        for column, (_, card) in enumerate(group):
+        height = max(self.draw_content(card, cell) for card in group)
+        for column, card in enumerate(group):
             row = card.master
             row.place(x=4 + column * (cell + gap), y=y, width=cell, height=height)
-            border = rounded(row, 1, 1, cell - 1, height - 1, 4, fill=card["bg"], tags="border")
+            border = rounded(row, 1, 1, cell - 1, height - 1, 8, fill=card["bg"], tags="border")
             row.tag_lower(border)
             self.outline(card)
         return height
 
-    def draw_choice(self, card, theme, selected, width):
-        """Keep a keyboard-accessible button beside three representative colors."""
-        app, c = self.app, self.app.colors
-        row = card.master
-        line = app.typeface().metrics("linespace")
-        size, pad = round(line * .94), round(line * .59)
-        x = pad + (line + 6 if selected else 0)
-        chips = 0 if app.resources.high_contrast else 3 * (size + pad)
-        bg, fg = (c.highlight, c.highlight_text) if selected else (c.secondary_button, c.secondary_button_text)
-        card.configure(bg=bg, fg=fg, activebackground=c.select, activeforeground=c.selected,
-                       font=app.typeface(), wraplength=max(line, width - x - chips - pad - 4))
-        height = max(round(line * 2.47), card.winfo_reqheight() + pad)
-        center = height // 2
-        card.place(x=x, y=center, anchor="w")
-        if selected:
-            row.create_line(pad, center, pad + size * .28, center + size * .29,
-                            pad + size * .84, center - size * .29, fill=fg, width=2, tags="selected")
-        if chips:
-            palette = Colors(app.system_resources, theme)
-            for i, color in enumerate((palette.bg, palette.input_border, palette.button)):
-                left = width - chips + i * (size + pad)
-                top = center - size // 2
-                rounded(row, left, top, left + size, top + size, 3, fill=color, tags="swatch")
-        return height
+    def mode_icons(self, dark):
+        if dark not in self.icons:
+            c = self.app.colors
+            size = max(14, self.app.typeface(9).metrics("linespace"))
+            mask = mode_mask(size, sun=not dark)
 
-    def draw_content(self, key, card, width):
+            def icon(ink, bg):
+                image = tk.PhotoImage(master=self.window, width=size + 3, height=size)
+                put_mask(image, mask, ink, bg)
+                return image
+
+            self.icons[dark] = (icon(c.secondary_button_text, c.secondary_button),
+                                "pressed", icon(c.pressed_text, c.pressed),
+                                "active", icon(c.selected, c.select))
+        return self.icons[dark]
+
+    def draw_content(self, card, width):
         app, c = self.app, self.app.colors
-        theme = app.themes.get(key)
+        theme, other = card.theme, card.other
         row = card.master
         row.delete("all")
-        selected = key == app.theme_id and app.dark_override is None
-        if not self.detailed:
-            return self.draw_choice(card, theme, selected, width)
-        small = app.typeface(9)
+        selected = (theme.id if theme else None) == app.theme_id and app.dark_override is None
+        small, title = app.typeface(9), app.typeface(11, bold=True)
         unit = app.typeface().metrics("linespace")
-        pad = round(unit * .8)
+        pad = round(unit * .7)
         right = width - pad
         x = y = pad
         if theme and not app.resources.high_contrast:
-            y = preview(row, app, theme, pad, y, right) + round(.55 * unit)
+            y = preview(row, app, theme, pad, y, right) + round(.5 * unit)
             step = (right - pad + 3) / len(theme.swatches)
             for i, color in enumerate(theme.swatches):
-                rounded(row, pad + round(i * step), y, pad + round((i + 1) * step) - 3, y + pad, 4,
-                        fill=color, outline=c.strong, tags="swatch")
+                rounded(row, pad + round(i * step), y, pad + round((i + 1) * step) - 3, y + pad, 3,
+                        fill=color, outline=c.border, tags="swatch")
             y += pad + round(.45 * unit)
         if not theme:
             x += unit + pad
         end = right - 2 * unit
-        card.configure(bg=c.panel, fg=c.panel_text, activebackground=c.select, activeforeground=c.selected,
-                       font=app.typeface(11, bold=True),
-                       wraplength=max(1, end - x - 6))
-        card.place(x=x, y=y, anchor="nw")
-        center = y + card.winfo_reqheight() // 2
-        after = y + card.winfo_reqheight()
+        height = title.metrics("linespace") + 4
+        if other:
+            toggle = card.toggle
+            toggle.configure(text=theme.mode, image=self.mode_icons(theme.dark))
+            toggle.help_text = f"Preview {short_text(other.name)} ({other.mode}). Select the card to apply it."
+            height = max(height, toggle.winfo_reqheight())
+            end -= toggle.winfo_reqwidth() + 8
+        elif theme:
+            badge = small.measure(theme.mode) + 12
+            end -= badge + 8
+        name = theme.name if theme else "System Default"
+        text = theme.description if theme else f"Follow {desktop_style.SYSTEM_NAME} colors and appearance."
+        label = f"{short_text(name)}, {theme.mode}" if theme else name
+        row.help_text = card.help_text = label + ("\n" + short_text(text, 500) if text else "")
+        card.configure(text=fit_text(name, title, end - x - 4), bg=c.panel, fg=c.panel_text,
+                       activebackground=c.select, activeforeground=c.selected, font=title)
+        center = y + height // 2
+        card.place(x=x, y=center, anchor="w")
+        after = y + height
         cx, r = right - round(.63 * unit), round(.63 * unit)
         row.create_oval(cx-r, center-r, cx+r, center+r, fill=c.select if selected else "",
                         outline=c.panel_muted, tags="selected" if selected else "empty")
@@ -368,184 +533,232 @@ class ThemePicker:
             row.create_line(cx-r*.5, center, cx-r*.16, center+r*.34, cx+r*.52, center-r*.36,
                             fill=c.selected, width=max(2, unit // 8))
         x += card.winfo_reqwidth() + 8
-        if theme:
-            mode = "Dark" if theme.dark else "Light"
-            badge = small.measure(mode) + 10
+        if other:
+            toggle.place(x=end + 8, y=center, anchor="w")
+        elif theme:
             half = small.metrics("linespace") // 2 + 2
-            if x + badge > end:
-                x, center = pad, after + half + 3
-            rounded(row, x, center-half, x+badge, center+half, 5, fill=c.panel, outline=c.border)
-            row.create_text(x + badge // 2, center, text=mode, fill=c.panel_muted, font=small)
-            after = max(after, center + half)
-            text = theme.description
+            rounded(row, x, center-half, x+badge, center+half, 5, fill=c.panel, outline=c.strong)
+            row.create_text(x + badge // 2, center, text=theme.mode, fill=c.panel_muted, font=small)
         else:
             symbol(row, "monitor", pad, center, unit + 2, c.panel_text)
-            text = f"Follow {desktop_style.SYSTEM_NAME} colors and appearance."
-            if x + app.typeface().measure(text) <= end:
-                row.create_text(x, center, text=text, fill=c.panel_muted, font=app.typeface(), anchor="w")
+            if x + small.measure(text) <= end:
+                row.create_text(x, center, text=text, fill=c.panel_muted, font=small, anchor="w")
                 return after + pad
-        item = row.create_text(pad, after + 3, text=text, fill=c.panel_muted,
-                               font=small, width=right-pad, anchor="nw")
+        if not text:
+            return after + pad
+        item = row.create_text(pad, after + 3, text=fit_text(text, small, right-pad), fill=c.panel_muted,
+                               font=small, anchor="nw")
         return row.bbox(item)[3] + pad
 
     def refresh(self):
-        if self.app.system_resources.high_contrast:
-            note = "Your choice takes effect when you turn off high contrast."
-        elif self.app.dark_override is not None:
-            note = "A manual light or dark mode is active."
+        self.hide_tip()
+        app = self.app
+        if self.catalog is not app.themes:
+            self.build_cards()
+            if self.compact and app.themes:
+                self.compact = False
+                self.size_window()
+        if self.dark != app.resources.dark:
+            self.dark = app.resources.dark
+            for card in self.rows:
+                if card.other and card.other.dark == self.dark:
+                    card.theme, card.other = card.other, card.theme
+        # Always sort from library order, even after a preview changes the name.
+        ordered = sorted(self.rows[1:], key=lambda card: locale.strxfrm(card.theme.name.replace("\x00", " ").casefold()))
+        self.cards = {None: self.rows[0], **{card.theme.id: card for card in ordered}}
+        self.toggles = {key: card.toggle for key, card in self.cards.items() if card.toggle}
+        for card in self.cards.values():
+            # Tk traverses siblings in stacking order when tabbing.
+            self.window.tk.call("raise", card.master)
+        if app.resources.high_contrast:
+            note = "High contrast is active. Your choice will apply when it ends."
+        elif not app.themes:
+            note = "Use Add/remove themes to import a JSON theme or collection."
+        elif self.toggles:
+            note = "Use the sun or moon to preview. Select a card to apply it."
+        elif app.dark_override is not None:
+            note = f"Choose System Default to follow {desktop_style.SYSTEM_NAME}."
         else:
-            note = ""
-        self.status.configure(text=note)
-        if note:
-            self.status.pack(fill="x", pady=(4, 0))
+            note = "Choose a theme to apply it immediately."
+        self.note.configure(text=note)
+        active = app.themes.get(app.theme_id)
+        if active:
+            label = short_text(active.name)
+            if partner(app.themes, active):
+                label += f" ({active.mode})"
         else:
-            self.status.pack_forget()
-        if self.app.themes:
-            self.details.configure(text="Compact" if self.detailed else "Details")
-            self.details.pack(side="left", padx=8)
+            label = "System Default" if app.dark_override is None else "Dark mode" if app.dark_override else "Light mode"
+        self.status.help_text = f"{label} selected."
+        warning = self.editor.store.palette.warning
+        if warning:
+            self.warning.configure(text=warning)
+            self.warning.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
         else:
-            self.detailed = False
-            self.details.pack_forget()
-        left, top, right, bottom = work_area(self.window if self.window.winfo_viewable() else self.editor.root)
-        line = self.app.typeface().metrics("linespace")
-        buttons = self.manage.winfo_reqwidth() + self.done.winfo_reqwidth() + self.details.winfo_reqwidth() + 48
-        self.window.minsize(min(right - left - 32, max(buttons, 320, line * 16)),
-                            min(bottom - top - 72, (180 + line * 8) if self.manager else (100 + line * 7)))
-        if self.header.winfo_width() > 1:
-            self.fit_header(self.header.winfo_width())
+            self.warning.grid_remove()
+        left, top, right, bottom = work_area(self.window if self.window.winfo_viewable() else self.owner)
+        line = app.typeface().metrics("linespace")
+        self.window.minsize(min(right - left - 32, max(330, self.actions.winfo_reqwidth() + 48, line * 16)),
+                            min(bottom - top - 72, 100 + line * 10))
+        self.fit_header(max(330, self.header.winfo_width()))
+        self.fit_footer(max(330, self.status.master.winfo_width()))
+        self.icons = {}
         self.layout(self.canvas.winfo_width())
 
 
-class ThemeManager:
-    """Manage saved copies without applying themes while selecting rows."""
+class ThemeManager(PaletteDialog):
+    """Work on individual variants in collection order, independently of previews."""
 
     def __init__(self, picker):
         self.picker = picker
-        self.editor, app = picker.editor, picker.app
-        self.frame = frame = app.make(tk.Frame, picker.window, bg=app.colors.bg)
-        frame.pack(fill="both", expand=True, padx=16, pady=(12, 16))
-        title = self.editor.label(frame, "Manage themes", size=11, bold=True)
-        title.pack(fill="x")
-        title.bind("<Configure>", lambda e: title.configure(wraplength=max(100, e.width - 4)))
-        hint = self.editor.label(frame, "Add or remove local copies. Your JSON files stay unchanged.",
-                                 color=app.colors.muted)
+        super().__init__(picker.editor, picker.window, "Add/remove themes")
+        app, window, label = self.app, self.window, self.editor.label
+        self.size(600, 560)
+        self.pending = None
+        self.requests, self.exports = {}, {}
+        outer = app.make(tk.Frame, window, bg=app.colors.bg)
+        outer.pack(fill="both", expand=True, padx=18, pady=14)
+        label(outer, "Your themes", size=16, bold=True).pack(fill="x")
+        hint = label(outer, "Add a JSON theme or collection. Companion skips existing IDs and leaves "
+                            "the original file unchanged.", color=app.colors.muted)
         hint.configure(justify="left")
-        hint.pack(fill="x", pady=(2, 12))
-        hint.bind("<Configure>", lambda e: hint.configure(wraplength=max(100, e.width - 8)))
-        footer = app.make(tk.Frame, frame, bg=app.colors.bg)
-        footer.pack(side="bottom", fill="x", pady=(12, 0))
-        self.add = ttk.Button(footer, text="Add from JSON…", command=self.import_files, style="Use.Accent.TButton")
-        self.remove = ttk.Button(footer, text="Remove Selected", command=self.remove_selected, state="disabled",
-                                 style="Save.TButton")
-        self.back = ttk.Button(footer, text="Back", command=picker.back, style="Save.TButton")
-        footer.columnconfigure(0, weight=1)
-        footer.bind("<Configure>", lambda e: self.fit_actions(e.width))
-        self.status = self.editor.label(frame, "", color=app.colors.muted)
-        self.status.pack(side="bottom", fill="x", pady=(8, 0))
-        self.status.bind("<Configure>", lambda e: self.status.configure(wraplength=max(100, e.width - 8)))
-        body = app.make(tk.Frame, frame, bg=app.colors.bg)
-        body.pack(fill="both", expand=True)
-        body.columnconfigure(0, weight=1)
-        body.rowconfigure(0, weight=1)
-        self.list = tree = ttk.Treeview(body, columns=("name", "mode", "id"), show="headings",
-                                        selectmode="extended", height=4)
-        for key, heading, width in (("name", "Theme", 166), ("mode", "Mode", 90), ("id", "Theme ID", 140)):
-            tree.heading(key, text=heading, anchor="w")
-            tree.column(key, width=width, minwidth=70, stretch=key != "mode")
-        bar = AutoScrollbar(body, command=tree.yview)
-        across = AutoScrollbar(body, orient="horizontal", command=tree.xview)
-        tree.configure(yscrollcommand=bar.set, xscrollcommand=across.set)
-        bar.grid(row=0, column=1, sticky="ns")
-        across.grid(row=1, column=0, sticky="ew")
-        tree.grid(row=0, column=0, sticky="nsew")
-        tree.bind("<<TreeviewSelect>>", lambda _: self.remove.configure(
-            state="normal" if tree.selection() else "disabled"))
-        tree.bind("<Control-a>", lambda _: tree.selection_set(tree.get_children()))
-        tree.bind("<Delete>", lambda _: self.remove_selected())
-        self.fit_actions(picker.window.winfo_width() - 32)
-        self.populate()
+        hint.pack(fill="x", pady=(2, 10))
+        actions = app.make(tk.Frame, outer, bg=app.colors.bg)
+        actions.pack(fill="x", pady=(0, 10))
+        self.add = ttk.Button(actions, text="Add themes…", command=self.import_files, style="Accent.TButton")
+        self.whole = ttk.Button(actions, text="Export whole collection…",
+                                command=lambda: self.export(None, "collection"))
+        self.add.pack(side="left")
+        self.whole.pack(side="right")
 
-    def fit_actions(self, width):
-        inline = sum(b.winfo_reqwidth() for b in (self.add, self.remove, self.back)) + 16 <= width
-        self.add.grid(row=0, column=0, columnspan=1 if inline else 3, sticky="e", pady=(0, 0 if inline else 6))
-        self.remove.grid(row=0 if inline else 1, column=1, padx=8)
-        self.back.grid(row=0 if inline else 1, column=2)
-        self.list.column("mode", width=self.picker.app.typeface().measure("Mode") + 32)
+        self.body = app.make(tk.Frame, outer, bg=app.colors.bg)
+        self.view = Viewport(window, app)
+        # Viewport binds focus and wheel events to its toplevel. Keep its scroll
+        # area between the fixed commands so confirmation is always reachable.
+        self.view.shell.pack(in_=self.body, fill="both", expand=True)
+        self.back = ttk.Button(outer, text="Close", command=self.close, width=8)
+        self.back.pack(side="bottom", anchor="e", pady=(10, 0))
+        self.status = label(outer, "", color=app.colors.muted)
+        self.status.configure(justify="left")
+        self.status.pack(side="bottom", fill="x", pady=(6, 0))
+        self.tooltip(self.status)
+        self.confirm = app.make(tk.Frame, outer, bg=app.colors.bg)
+        self.prompt = label(self.confirm, "")
+        self.prompt.configure(justify="left")
+        self.prompt.pack(fill="x", pady=(8, 6))
+        self.remove = ttk.Button(self.confirm, text="Remove", command=self.remove_selected, underline=0)
+        self.cancel = ttk.Button(self.confirm, text="Cancel", command=self.cancel_removal, underline=0)
+        self.remove.pack(side="right")
+        self.cancel.pack(side="right", padx=8)
+        self.body.pack(fill="both", expand=True)
+        for item in (hint, self.prompt, self.status):
+            item.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(100, e.width - 8)))
+        window.bind("<Alt-r>", lambda e: self.remove_selected())
+        window.bind("<Alt-c>", lambda e: self.escape())
+        window.bind("<<AppearanceChanged>>", lambda e: self.fit(), add="+")
+        self.fit()
+        self.populate(self.editor.store.palette.warning)
+        self.show()
+        self.add.focus_set()
 
-    def populate(self, message=""):
-        tree = self.list
-        tree.delete(*tree.get_children())
-        for index, theme in enumerate(self.picker.app.themes.values()):
-            tree.insert("", "end", iid=str(index), values=(theme.name, "Dark" if theme.dark else "Light", theme.id))
-        self.remove.configure(state="disabled")
-        hint = "Ctrl or Shift selects multiple rows." if tree.get_children() else "No custom themes yet."
-        self.status.configure(text=message or hint)
+    def fit(self):
+        left, top, right, bottom = work_area(self.owner)
+        line = self.app.typeface().metrics("linespace")
+        width = max(360, self.add.winfo_reqwidth() + self.whole.winfo_reqwidth() + 52)
+        self.window.minsize(min(right - left - 32, width), min(bottom - top - 72, 130 + 16 * line))
+
+    def escape(self):
+        if self.pending is None:
+            self.close()
+        else:
+            self.cancel_removal()
+
+    def close(self):
+        self.picker.manager = None
+        self.destroy()
+        self.owner.grab_set()
+        if native_wayland(self.owner):
+            self.picker.manage.focus_force()
+        else:
+            self.picker.manage.focus_set()
+
+    def feedback(self, message):
+        self.status.help_text = message or ""
+        self.status.configure(text=short_text(message or "", 210))
+
+    def populate(self, message):
+        self.hide_tip()
+        self.pending = None
+        self.confirm.pack_forget()
+        self.add.configure(state="normal")
+        self.whole.configure(state="normal")
+        self.requests.clear()
+        self.exports.clear()
+        app, c, body = self.app, self.app.colors, self.view.body
+        for row in body.winfo_children():
+            row.destroy()
+        for key, theme in app.themes.items():
+            row = app.make(tk.Frame, body, bg=c.panel, highlightthickness=1, highlightbackground=c.border)
+            row.pack(fill="x", pady=3, padx=(0, 4))
+            request = ttk.Button(row, text="Remove…", command=lambda k=key: self.request_removal(k))
+            export = ttk.Button(row, text="Export…", command=lambda k=key: self.export_menu(self.exports[k], k))
+            self.requests[key], self.exports[key] = request, export
+            request.pack(side="right", padx=8)
+            export.pack(side="right")
+            title = app.make(tk.Frame, row, bg=c.panel)
+            title.pack(fill="x", expand=True, padx=8, pady=7)
+            name = self.editor.label(title, "", bg=c.panel, bold=True)
+            detail = self.editor.label(title, "", bg=c.panel, color=c.panel_muted, size=9)
+            name.pack(fill="x")
+            detail.pack(fill="x")
+            for widget, text, font in ((name, theme.name, app.typeface(bold=True)),
+                                       (detail, f"{theme.mode} · {key}", app.typeface(9))):
+                widget.bind("<Configure>", lambda e, value=text, f=font:
+                            e.widget.configure(text=fit_text(value, f, e.width - 6)))
+            description = f"{short_text(theme.name)}, {theme.mode} ({short_text(key)})"
+            name.help_text = detail.help_text = description
+            request.help_text = f"Remove {description}"
+            export.help_text = f"Export {description}"
+            for widget in (name, detail, request, export):
+                self.tooltip(widget)
+            for widget in (request, export):
+                widget.bind("<Delete>", lambda e, k=key: self.request_removal(k))
+                widget.bind("<Shift-F10>", lambda e, k=key: self.export_menu(e.widget, k, e))
+        self.feedback(message or ("" if app.themes else "No themes added yet."))
+        self.view.schedule()
+        self.add.focus_set()
 
     def import_files(self):
-        paths = filedialog.askopenfilenames(parent=self.picker.window, title="Add themes or collections",
-                                            filetypes=[("JSON files", "*.json"), ("All files", "*")])
-        if not paths:
-            return
-        try:
-            incoming = read_import(paths)
-        except (OSError, ValueError) as error:
-            dialogs.showerror("Could not add themes", str(error), parent=self.picker.window)
-            return
-        items = {item["id"].casefold(): item for item in self.editor.store.custom_themes}
-        matches = [item for item in incoming if item["id"].casefold() in items]
-        if matches:
-            names = self.summary([items[item["id"].casefold()] for item in matches])
-            replace = dialogs.askyesnocancel(
-                "Matching theme IDs", f"Replace these saved themes?\n\n{names}\n\n"
-                "Choose No to add only new themes.", parent=self.picker.window)
-            if replace is None:
-                return
-            if not replace:
-                incoming = [item for item in incoming if item["id"].casefold() not in items]
-        if not incoming:
-            self.status.configure(text="All selected themes are already in your library.")
-            return
-        for item in incoming:
-            key = item["id"].casefold()
-            if key in items:
-                item["id"] = items[key]["id"]
-            items[key] = item
-        noun = "theme" if len(incoming) == 1 else "themes"
-        self.save(list(items.values()), f"Imported {len(incoming)} {noun}. Choose Back to preview.")
+        paths = filedialog.askopenfilenames(parent=self.window, title="Add themes",
+                                            filetypes=[("JSON files", "*.json")])
+        if paths:
+            self.feedback("Reading themes…")
+            self.window.update_idletasks()
+            self.populate(self.editor.import_themes(paths))
 
-    @staticmethod
-    def summary(items):
-        names = [f'{item["name"]} ({item["id"]})' for item in items[:5]]
-        if len(items) > 5:
-            names.append(f"and {len(items) - 5} more")
-        return "\n".join(names)
+    def request_removal(self, key):
+        theme = self.app.themes[key]
+        self.pending = key
+        message = f"Remove “{short_text(theme.name, 60)}” ({theme.mode}) from your color themes?"
+        if key == self.app.theme_id:
+            message += " This will restore System Default."
+        self.prompt.configure(text=message)
+        self.status.pack_forget()
+        self.confirm.pack(side="bottom", fill="x", before=self.body)
+        for button in (self.add, self.whole, *self.requests.values(), *self.exports.values()):
+            button.configure(state="disabled")
+        self.cancel.focus_set()
+
+    def cancel_removal(self):
+        self.pending = None
+        self.confirm.pack_forget()
+        self.status.pack(side="bottom", fill="x", pady=(6, 0), before=self.body)
+        for button in (self.add, self.whole, *self.requests.values(), *self.exports.values()):
+            button.configure(state="normal")
+        self.feedback(None)
+        self.add.focus_set()
 
     def remove_selected(self):
-        selected = {int(row) for row in self.list.selection()}
-        if not selected:
-            return
-        items = self.editor.store.custom_themes
-        removed = [items[i] for i in sorted(selected)]
-        message = f"Remove these themes from Companion?\n\n{self.summary(removed)}"
-        if any(item["id"] == self.picker.app.theme_id for item in removed):
-            message += "\n\nThe active theme will switch to System Default."
-        if dialogs.askyesno("Remove themes", message, parent=self.picker.window):
-            self.save([item for i, item in enumerate(items) if i not in selected],
-                      f"Removed {len(selected)}. Original files are unchanged.")
-
-    def save(self, items, message):
-        picker, app = self.picker, self.picker.app
-        previous_count = len(app.themes)
-        try:
-            app.themes = self.editor.store.save_themes(items)
-        except (OSError, ValueError) as error:
-            dialogs.showerror("Could not save themes", str(error), parent=picker.window)
-            return
-        if app.theme_id not in app.themes:
-            app.theme_id = None
-        picker.build_cards()
-        self.editor.apply_appearance(selection_changed=True)
-        if previous_count != len(app.themes) and not picker.detailed:
-            picker.size_window()
-        self.populate(message)
-        self.add.focus_set()
+        if self.pending is not None:
+            key = self.pending
+            self.cancel_removal()
+            self.populate(self.editor.remove_theme(key))

@@ -14,6 +14,8 @@ import sys
 
 # The last reviewed shared commit. New branches can include this history.
 REVIEWED = "d5e8c749d62953dca068f495b2ce2e3a1f9b36a6"
+THEMES_PATH = "assets/JAM Themes.json"
+THEMES_SHA256 = "df238752347d2ee49eba945cb3367971075f4983d7bc2478371c96f78cb1cc0f"
 CATALOG_PATH = "assets/modern-color-schemes.json"
 # Only add a digest after independent review of a public catalog with a label collision.
 # Keep older approvals for history checks. Never import the test fixture as approval.
@@ -23,6 +25,8 @@ REVIEWED_CATALOG_UPDATES = frozenset({
 EVENTS = ("pre-commit", "commit-msg", "pre-push")
 # Exact captures approved after visual review. Never allow arbitrary binary images.
 SCREENSHOTS = {
+    "docs/screenshots/jam-manager.png": "7d51d38cd4129c33eaf753926afb5ef4da77b26a63886a1eb66c3f7fbd789da2",
+    "docs/screenshots/jam-themes.png": "a03a91e75e2c82408a22f25ad051df61750fb870fe3e606cf3baa2c3ef2832c4",
     "docs/screenshots/native-compact-switcher.png": "c20eb789c5b6a7dcf26bd6a473595289e04a52f61046cefc2e399c0ab5c59bf8",
     "docs/screenshots/native-conf.png": "3572b14cfe1b2fad03ef3315fa3c1f43dcdb4acc6f51f043994080515034ca4f",
     "docs/screenshots/native-manager.png": "fb523cfee361428da5243e0d4cabd8c9c1f3d2862cca6281cea1b1d9cf19b446",
@@ -262,10 +266,13 @@ def check_changes(values, commit=None):
     fields = iter(fields)
     for header in fields:
         path = next(fields).decode()
-        if path != CATALOG_PATH and re.search(
+        _, mode, old, new, _ = header.decode().split()
+        if path == THEMES_PATH:
+            if hashlib.sha256(git("cat-file", "blob", new)).hexdigest() != THEMES_SHA256:
+                raise SystemExit("Git blocked an unreviewed color collection.")
+        elif path != CATALOG_PATH and re.search(
                 r"\.(?:json|conf)(?:[.~]|$)|\.(?:bak|old)$", path, re.I):
             raise SystemExit("Git blocked a settings or backup file.")
-        _, mode, old, new, _ = header.decode().split()
         if mode not in ("100644", "100755"):
             raise SystemExit("Git blocked a symbolic link or nested repository.")
         if path.startswith("docs/screenshots/"):
@@ -287,7 +294,12 @@ def check_changes(values, commit=None):
             reviewed = reviewed_catalog_move(path, new)
         else:
             reviewed = reviewed_catalog_update(path, new)
-        check_text(content, values, blob(old) if old.strip("0") else "", reviewed_catalog=reviewed)
+        checks = values
+        if path == THEMES_PATH:
+            # The exact public Theme Builder asset pinned above contains common
+            # words that can also be local destination labels. Keep all other checks.
+            checks = values[0], values[1], []
+        check_text(content, checks, blob(old) if old.strip("0") else "", reviewed_catalog=reviewed)
 
 
 def check_push(values):

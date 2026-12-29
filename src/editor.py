@@ -20,8 +20,8 @@ from subtitles import build_subtitles, set_dialogue_size
 from shader_view import ShaderView
 from appearance import Appearance, AppearanceNotifications
 import theme_dialogs as messagebox
-from theme_library import SYSTEM
-from theme_picker import ThemePicker
+from theme_library import SYSTEM, partner
+from theme_picker import ThemePicker, short_text
 from show_library import ShowLibrary, subtitle_description
 from live import LivePlayer
 from switcher import FloatingSwitcher
@@ -93,7 +93,9 @@ class Editor:
         self.row = None
         self.original_name = ""
         self.original_text = ""
-        self.appearance = root.appearance = Appearance(root, store.local.get("appearance_theme"), store.custom_themes)
+        self.appearance = root.appearance = Appearance(root, store.appearance_choice, store.palette.themes)
+        if store.appearance_choice.startswith("theme:") and self.appearance.theme_id is None and not store.palette.warning:
+            store.palette.warning = "The selected color theme is unavailable. Using System Default."
         self.theme_picker = None
         self.appearance_job = None
         self.build()
@@ -121,7 +123,6 @@ class Editor:
             self.appearance.configure_styles()
             workbench.configure_styles(self.appearance)
             self.appearance.refresh_windows(self.root)
-            self.update_mode_button()
             self.fit_controls()
             self.update_save_state()
             self.style_preset_rows()
@@ -129,38 +130,79 @@ class Editor:
             self.show_library.update_row_colors()
             if self.switcher:
                 self.switcher.apply_opacity()
-        if (changed or selection_changed) and self.theme_picker:
-            self.theme_picker.refresh()
+        if changed or selection_changed:
+            self.update_mode_button()
+            if self.theme_picker:
+                self.theme_picker.refresh()
 
     def open_themes(self):
         self.mode_hint.place_forget()
         if self.theme_picker:
             self.theme_picker.window.lift()
-            self.theme_picker.cards[self.appearance.theme_id].focus_set()
+            self.theme_picker.focus_current()
         else:
             self.theme_picker = ThemePicker(self)
 
     def select_theme(self, theme_id, *, manual=None):
         if not isinstance(theme_id, str) or theme_id not in self.appearance.themes:
             theme_id = None
-        choice = theme_id or SYSTEM
+        choice = "theme:" + theme_id if theme_id else SYSTEM
         if manual is not None:
             choice = "manual-dark" if manual else "manual-light"
-        if choice != self.store.local.get("appearance_theme", SYSTEM):
+        if choice != self.store.appearance_choice:
             try:
                 self.store.set_theme(choice)
             except OSError as error:
                 owner = self.theme_picker.window if self.theme_picker else self.root
                 messagebox.showerror("Could not save theme", str(error), parent=owner)
                 return
+        if not self.store.palette.unavailable:
+            self.store.palette.warning = None
         self.appearance.theme_id = theme_id
         self.appearance.dark_override = manual
         self.apply_appearance(selection_changed=True)
 
+    def import_themes(self, paths):
+        try:
+            # An unavailable selection must never reactivate on a later import.
+            if self.appearance.theme_id is None and self.store.appearance_choice.startswith("theme:"):
+                self.store.set_theme(SYSTEM)
+                self.store.palette.warning = self.store.palette.unavailable
+            notice = self.store.palette.add(paths)
+        except (ValueError, OSError) as error:
+            return f"Could not add themes. {error}"
+        self.appearance.themes = self.store.palette.themes
+        self.apply_appearance(selection_changed=True)
+        return notice
+
+    def remove_theme(self, theme_id):
+        active = self.appearance.theme_id == theme_id
+        try:
+            self.store.palette.remove(theme_id)
+        except (ValueError, OSError) as error:
+            return f"Could not remove theme. {error}"
+        self.appearance.themes = self.store.palette.themes
+        if active:
+            self.appearance.theme_id = None
+            self.appearance.dark_override = None
+            try:
+                self.store.set_theme(SYSTEM)
+            except OSError:
+                self.store.palette.warning = "Theme removed. Could not save System Default."
+        self.apply_appearance(selection_changed=True)
+        return "Theme removed. System Default selected." if active else "Theme removed."
+
+    def mode_partner(self):
+        app = self.appearance
+        return partner(app.themes, app.themes.get(app.theme_id))
+
     def update_mode_button(self):
         resources = self.appearance.resources
-        target = "light" if resources.dark else "dark"
-        self.mode_button.configure(text="Use system default" if resources.high_contrast else f"Switch to {target} mode")
+        other = self.mode_partner()
+        target = "light mode" if resources.dark else "dark mode"
+        if other:
+            target = f"{short_text(other.name)} ({other.mode})"
+        self.mode_button.configure(text=f"Switch to {target}")
         self.mode_hint.place_forget()
 
     def describe_mode(self, event):
@@ -169,9 +211,18 @@ class Editor:
         elif event.widget is self.theme_button:
             text = "Color themes"
         else:
-            text = self.mode_button["text"]
+            app = self.appearance
+            state = "Dark" if app.resources.dark else "Light"
+            source = "System Default" if app.dark_override is None else "Manual"
+            if app.theme:
+                source = short_text(app.theme.name)
+            if app.resources.high_contrast:
+                source = "High contrast"
+            text = f"{state} ({source})\n" + self.mode_button["text"] + ". Right-click or Shift-click to restore System Default."
+            if self.appearance.resources.high_contrast:
+                text += " High contrast takes priority."
         if text:
-            self.mode_hint.configure(text=text, wraplength=0)
+            self.mode_hint.configure(text=text, wraplength=max(100, min(420, self.root.winfo_width() - 50)))
             button = event.widget
             x = button.winfo_rootx() - self.root.winfo_rootx() + button.winfo_width()
             y = button.winfo_rooty() - self.root.winfo_rooty() + button.winfo_height() + 4
@@ -181,9 +232,15 @@ class Editor:
             self.mode_hint.place_forget()
 
     def toggle_mode(self):
-        target = not self.appearance.resources.dark
-        system = self.appearance.system_resources
-        self.select_theme(None, manual=None if system.high_contrast or target == system.dark else target)
+        other = self.mode_partner()
+        if other:
+            self.select_theme(other.id)
+        else:
+            self.select_theme(None, manual=not self.appearance.resources.dark)
+
+    def reset_mode(self, event):
+        self.select_theme(None)
+        return "break"
 
     def build(self):
         root = self.root
@@ -1656,6 +1713,10 @@ class Editor:
                 except OSError:
                     messagebox.showerror("Window position not saved",
                                          "Your previous window position was kept.", parent=self.root)
+            if self.theme_picker:
+                if self.theme_picker.manager:
+                    self.theme_picker.manager.close()
+                self.theme_picker.close()
             self.organizer.close()
             self.show_library.close()
             if self.switcher:

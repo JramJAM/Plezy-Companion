@@ -46,6 +46,7 @@ class PortableTests(unittest.TestCase):
                              "theme_library.py", "theme_picker.py", "theme_dialogs.py", "README.md"):
                     self.assertTrue((app / name).is_file())
                 self.assertEqual(list(folder.rglob("modern-color-schemes.json")), [])
+                self.assertEqual((app / portable.THEMES_PATH).read_bytes(), (ROOT / portable.THEMES_PATH).read_bytes())
                 self.assertIn("`app/README.md`", (app / "README.md").read_text(encoding="utf-8"))
                 self.assertEqual((app / "README.md").read_bytes(), (ROOT / "README.md").read_bytes())
                 images = app / "docs/screenshots"

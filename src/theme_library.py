@@ -3,13 +3,20 @@
 
 """Read individual themes and collections and resolve their colors for the editor."""
 from dataclasses import dataclass
+from decimal import Decimal
+import json
+import os
 from pathlib import Path
 import re
+import tempfile
 
-from settings_validation import checked_json, valid_text
 
 SYSTEM = "system-default"
-RESERVED = {SYSTEM, "manual-light", "manual-dark"}
+SOURCE = "https://github.com/JramJAM"
+ROOT = Path(__file__).resolve().parent
+BUNDLE = (ROOT.parent if ROOT.name == "src" else ROOT) / "assets" / "JAM Themes.json"
+SWATCHES = ("s1", "s2", "s3", "s4", "s5")
+LEGACY = ("hover", "pressed", "selected", "focus", "disabled")
 MAX_BYTES = 16 * 1024 * 1024
 
 # Keep the widget vocabulary independent of the collection's schema.
@@ -41,76 +48,309 @@ class Theme:
     roles: dict[str, str]
     scrim_opacity: float
     description: str
+    paired_id: str | None = None
+
+    @property
+    def mode(self):
+        return "Dark" if self.dark else "Light"
+
+
+def partner(themes, theme):
+    if theme and theme.paired_id:
+        other = themes.get(theme.paired_id) or next(
+            (t for t in themes.values() if t.id.casefold() == theme.paired_id.casefold()), None)
+        if (other and other.dark != theme.dark and other.paired_id
+                and other.paired_id.casefold() == theme.id.casefold()):
+            return other
+    return None
+
+
+def _check(condition, message="Check the theme ID, name, appearance, swatches and roles."):
+    if not condition:
+        raise ValueError(message)
+
+
+def _text(value):
+    return isinstance(value, str) and value.strip()
+
+
+def _schema(obj):
+    _check(isinstance(obj, dict))
+    version = obj.get("schemaVersion", 2)
+    _check(type(version) is int and version == 2, "Only schema version 2 is supported when specified.")
 
 
 def parse_theme(item):
-    key, name = item["id"], item["name"]
-    mode = item["appearance"]
-    swatches = item["swatches"]
-    opacity = item["treatments"]["scrimOpacity"]
+    _schema(item)
+    key, name = item.get("id"), item.get("name")
+    mode, swatches, roles = item.get("appearance"), item.get("swatches"), item.get("roles")
+    _check(_text(key) and key == key.strip() and _text(name) and mode in ("light", "dark"))
+    if "pairedThemeId" in item:
+        other = item["pairedThemeId"]
+        _check(_text(other) and other == other.strip())
     description = item.get("description", "")
-    if (item["schemaVersion"] != 2 or mode not in ("light", "dark")
-            or not isinstance(key, str) or not key or key.strip() != key or not key.isprintable()
-            or key.casefold() in RESERVED or len(key) > 256
-            or not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > 160
-            or not valid_text(description) or len(description) > 1024
-            or not isinstance(swatches, dict) or not 1 <= len(swatches) <= 64
-            or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", value) for value in swatches.values())
-            or type(opacity) not in (int, float) or not 0 <= opacity <= 1):
-        raise ValueError("Invalid theme metadata or swatches")
-    roles = {role: swatches[item["roles"][role]] for role in TOKENS.values()}
-    return Theme(key, name, mode == "dark", tuple(swatches.values()), roles, opacity, description)
+    order = item.get("sourceOrder", 1)
+    _check(isinstance(description, str) and type(order) is int and 0 < order <= 2147483647)
+    _check(isinstance(swatches, dict) and isinstance(roles, dict))
+    for color in SWATCHES:
+        _check(isinstance(swatches.get(color), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", swatches[color]))
+    _check(all(roles.get(role) in SWATCHES for role in TOKENS.values()))
+    treatments = item.get("treatments", {})
+    _check(isinstance(treatments, dict) and all(_text(treatments[k]) for k in LEGACY if k in treatments))
+    opacity = .48
+    for obj in (treatments, item):
+        if "scrimOpacity" in obj:
+            opacity = obj["scrimOpacity"]
+            _check(type(opacity) in (int, float, Decimal) and 0 <= opacity <= 1,
+                   "Dialog dimming must be a number from 0 to 1.")
+    return Theme(key, name, mode == "dark", tuple(swatches[k] for k in SWATCHES),
+                 {role: swatches[roles[role]] for role in TOKENS.values()},
+                 float(opacity), description, item.get("pairedThemeId"))
 
 
 def load_themes(items, *, strict=False):
-    """Keep usable saved entries available, but reject an invalid import as a whole."""
+    themes, seen = {}, set()
     if not isinstance(items, list):
-        if strict:
-            raise ValueError("Expected a list of color themes.")
-        return {}
-    themes = {}
-    seen = set()
-    for index, item in enumerate(items, 1):
+        _check(not strict, "Expected a themes array.")
+        return themes
+    for item in items:
         try:
             theme = parse_theme(item)
-        except (ValueError, TypeError, KeyError) as error:
+            key = theme.id.casefold()
+            _check(key not in seen, "Each theme needs a unique ID.")
+        except ValueError:
             if strict:
-                raise ValueError(f"Check the ID, name, colors and roles of theme {index}. "
-                                 "Choose a version 2 theme or collection.") from error
-            continue
-        key = theme.id.casefold()
-        if key in seen:
-            if strict:
-                raise ValueError(f"Theme {index} has a duplicate ID. Choose each theme only once.")
+                raise
             continue
         seen.add(key)
         themes[theme.id] = theme
     return themes
 
 
+def _normalize(item):
+    result = {k: v for k, v in item.items() if k not in ("schemaVersion", "collectionVersion", "sourceOrder")}
+    if result.get("description") == "":
+        del result["description"]
+    if "treatments" in result:
+        legacy = result.pop("treatments")
+        if "scrimOpacity" in legacy:
+            result.setdefault("scrimOpacity", legacy["scrimOpacity"])
+        extras = {k: v for k, v in legacy.items() if k not in LEGACY and k != "scrimOpacity"}
+        if extras:
+            result["treatments"] = extras
+    if result.get("scrimOpacity") in (.48, Decimal("0.48")):
+        del result["scrimOpacity"]
+    return result
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    _check(len(result) == len(pairs), "Choose a JSON file without duplicate properties.")
+    return result
+
+
+def _check_tree(value, depth=0):
+    if isinstance(value, (list, dict)):
+        _check(depth < 64, "Too many nested JSON objects.")
+        if isinstance(value, dict):
+            for key in value:
+                key.encode()
+            value = value.values()
+        for child in value:
+            _check_tree(child, depth + 1)
+    elif isinstance(value, str):
+        value.encode()
+
+
+def _read(path):
+    _check(not path.is_symlink(), "Choose the original file instead of a symbolic link.")
+    with path.open("rb") as source:
+        raw = source.read(MAX_BYTES + 1)
+    _check(len(raw) <= MAX_BYTES, "Choose a JSON file no larger than 16 MiB.")
+    return raw
+
+
+def decode(raw, *, single=False):
+    try:
+        doc = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique, parse_float=Decimal,
+                         parse_constant=lambda _: _check(False, "Invalid JSON number."))
+        _check_tree(doc)
+    except (RecursionError, UnicodeError, ArithmeticError, json.JSONDecodeError) as error:
+        raise ValueError("Choose a valid UTF-8 JSON file.") from error
+    if single and isinstance(doc, dict) and "themes" not in doc and "swatches" in doc:
+        doc = {"themes": [doc]}
+    _schema(doc)
+    _check(_text(doc.get("collectionVersion", "2")), "Invalid collection version.")
+    load_themes(doc.get("themes"), strict=True)
+    for key in ("Source", "schemaVersion", "collectionVersion"):
+        doc.pop(key, None)
+    doc["themes"] = [_normalize(item) for item in doc["themes"]]
+    return doc
+
+
 def read_import(paths):
-    """Copy only display data. Never link to or modify the original files."""
-    items = []
-    remaining = MAX_BYTES
-    for path in paths:
-        with Path(path).open("rb") as source:
-            raw = source.read(remaining + 1)
-        remaining -= len(raw)
-        if remaining < 0:
-            raise ValueError("Choose up to 16 MiB of theme files at a time.")
+    return [item for path in paths for item in decode(_read(Path(path)), single=True)["themes"]]
+
+
+def _json(value):
+    # Preserve extension numbers and opacity exactly, even at the 0 and 1 boundaries.
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, dict):
+        return "{" + ",".join(_json(k) + ": " + _json(v) for k, v in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(map(_json, value)) + "]"
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+def serialize(document):
+    raw = _json({**document, "Source": SOURCE}).encode()
+    _check(len(raw) <= MAX_BYTES, "This collection exceeds 16 MiB.")
+    return raw
+
+
+def _publish(files, expected=None):
+    """Stage every output before publishing. Never overwrite an export or a changed profile."""
+    staged = {}
+    try:
+        for target, raw in files.items():
+            if target.is_symlink() or (expected is None and target.exists()):
+                raise FileExistsError(f"{target.name} already exists. Choose a different name or folder.")
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as temporary:
+                staged[target] = Path(temporary.name)
+                temporary.write(raw)
+                temporary.flush()
+                os.fsync(temporary.fileno())
+        for target, temp in staged.items():
+            if expected is not None:
+                if _read(target) != expected or not target.stat().st_mode & 0o222:
+                    raise OSError("Your color themes changed or are read-only. Reopen Companion before editing.")
+                os.replace(temp, target)
+            elif os.name == "nt":
+                os.rename(temp, target)
+            else:
+                os.link(temp, target)
+    finally:
+        for temp in staged.values():
+            temp.unlink(missing_ok=True)
+
+
+def _filename(stem):
+    device = stem.partition(".")[0].rstrip()
+    _check(stem.strip() and len(stem.encode()) <= 250 and not re.search(r'[\x00-\x1f<>:"/\\|?*]', stem)
+           and not re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", device, re.I),
+           "This theme needs a different filename. Export the variants individually.")
+    return stem + ".json"
+
+
+def export_name(theme, kind):
+    if not theme:
+        return "JAM Themes.json"
+    suffix = " " + theme.mode if kind == "single" and theme.paired_id else ""
+    try:
+        return _filename(theme.name + suffix)
+    except ValueError:
+        return "theme.json"
+
+
+class PaletteLibrary:
+    """The v1 file is independent of the old custom_themes journal field, which stays untouched."""
+
+    def __init__(self, journal):
+        self.path = journal.with_name("color-themes-v1.json")
+        self.warning = self.unavailable = self.original = None
+        self.document = {"themes": []}
         try:
-            data = checked_json(raw.decode("utf-8-sig"))
-        except ValueError as error:
-            raise ValueError("Choose valid UTF-8 JSON without duplicate fields.") from error
-        if not isinstance(data, dict) or data.get("schemaVersion") != 2:
-            raise ValueError("Choose a version 2 JSON theme or collection.")
-        batch = data.get("themes", [data])
-        if not isinstance(batch, list) or not batch:
-            raise ValueError("The collection needs at least one theme.")
-        items.extend(batch)
-    load_themes(items, strict=True)
-    return [{**{key: item[key] for key in ("schemaVersion", "id", "name", "appearance", "swatches")},
-             "roles": {role: item["roles"][role] for role in TOKENS.values()},
-             "description": item.get("description", ""),
-             "treatments": {"scrimOpacity": item["treatments"]["scrimOpacity"]}}
-            for item in items]
+            try:
+                self.original = _read(self.path)
+            except FileNotFoundError:
+                pass
+            if self.original is not None:
+                self.document = decode(self.original)
+        except (OSError, ValueError):
+            self.unavailable = self.warning = "Cannot read color-themes-v1.json. Repair it and restart Companion."
+        else:
+            try:
+                self._defaults()
+            except (OSError, ValueError):
+                self.warning = "Cannot load JAM Themes.json. Check the app’s assets folder."
+        self.themes = load_themes(self.document["themes"])
+
+    def _defaults(self):
+        bundled = decode(_read(BUNDLE))["themes"]
+        items = self.document["themes"]
+        offered = self.document.get("jamDefaultThemes", [])
+        if not isinstance(offered, list):
+            offered = []
+        seen = {key.casefold() for key in offered if isinstance(key, str)}
+        installed = {item["id"].casefold() for item in items}
+        for item in bundled:
+            key = item["id"].casefold()
+            if key not in seen:
+                if key not in installed:
+                    items.append(item)
+                offered.append(item["id"])
+                seen.add(key)
+        self.document["jamDefaultThemes"] = offered
+
+    def _save(self, items):
+        if self.unavailable:
+            raise OSError(self.unavailable)
+        document = {**self.document, "themes": items}
+        themes = load_themes(items, strict=True)
+        raw = serialize(document)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        _publish({self.path: raw}, self.original)
+        self.document, self.original, self.themes = document, raw, themes
+
+    def add(self, paths):
+        incoming = read_import(paths)
+        if not incoming:
+            return "This collection has no themes."
+        known = {key.casefold() for key in self.themes}
+        additions = []
+        for item in incoming:
+            key = item["id"].casefold()
+            if key not in known:
+                known.add(key)
+                additions.append(item)
+        count = len(additions)
+        skipped = len(incoming) - count
+        if not count:
+            return f"Skipped {skipped}. All theme IDs are already in your library."
+        self._save(self.document["themes"] + additions)
+        notice = "Added 1 theme." if count == 1 else f"Added {count} themes."
+        if skipped:
+            notice += f" Skipped {skipped} existing " + ("ID." if skipped == 1 else "IDs.")
+        return notice
+
+    def remove(self, theme_id):
+        _check(theme_id in self.themes, "Choose a theme in your library.")
+        self._save([item for item in self.document["themes"] if item["id"] != theme_id])
+
+    def export(self, path, theme_id=None, kind="collection"):
+        target = Path(path)
+        _check(kind in ("single", "collection", "pair", "split"), "Choose an export format.")
+        doc = {k: v for k, v in self.document.items() if k != "jamDefaultThemes"}
+        if kind == "collection":
+            files = {target: serialize(doc)}
+        else:
+            theme = self.themes.get(theme_id)
+            _check(theme, "Choose a theme to export.")
+            other = partner(self.themes, theme)
+            _check(kind == "single" or other, "Choose a linked light and dark theme.")
+            records = {item["id"]: item for item in doc["themes"]}
+            variants = [theme] if kind == "single" else sorted((theme, other), key=lambda t: t.dark)
+            if kind == "split":
+                shared = theme.name.casefold() == other.name.casefold()
+                files = {}
+                for variant in variants:
+                    stem = variant.name + (" " + variant.mode if shared else "")
+                    files[target / _filename(stem)] = serialize({**doc, "themes": [records[variant.id]]})
+            else:
+                files = {target: serialize({**doc, "themes": [records[t.id] for t in variants]})}
+        for file in files:
+            _check(file.resolve() not in (self.path.resolve(), BUNDLE.resolve()),
+                   "Choose a file outside the working and bundled collections.")
+        _publish(files)
+        return list(files)

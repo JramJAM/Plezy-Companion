@@ -224,6 +224,8 @@ class AppearanceTests(unittest.TestCase):
                 self.assertEqual(editor.appearance.resources, light)
                 button.invoke()
                 self.assertEqual(editor.appearance.resources, dark)
+                self.assertTrue(editor.appearance.dark_override)
+                button.event_generate("<Button-3>")
                 self.assertIsNone(editor.appearance.dark_override)
                 original = journal.read_bytes()
                 # Windows can change mode before the fallback timer fires.
@@ -259,6 +261,7 @@ class AppearanceTests(unittest.TestCase):
                 root.update()
                 self.assertTrue(sw.compact.winfo_ismapped())
                 check_toggle_layout()
+                button.event_generate("<Button-3>")
                 wait_for_appearance(light)
                 self.assertEqual(sw.compact["bg"], editor.colors.bg)
             finally:

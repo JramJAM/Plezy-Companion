@@ -16,7 +16,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".github/tools"))
-from git_privacy import SCREENSHOTS, PRIVATE_TEXT
+from git_privacy import SCREENSHOTS, PRIVATE_TEXT, THEMES_PATH, THEMES_SHA256
 
 NAME = "JAM Plezy Companion"
 GPL3_SHA256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
@@ -85,6 +85,13 @@ def collect(tree, linux=False):
         files["app/LICENSE"] = license_text
     for name in (LINUX if linux else RUNTIME):
         files["app/" + name] = read(source + name)
+    if git("ls-tree", tree, THEMES_PATH):
+        asset = read(THEMES_PATH)
+        if hashlib.sha256(asset).hexdigest() != THEMES_SHA256:
+            raise ValueError("Unexpected JAM Themes collection.")
+        files["app/" + THEMES_PATH] = asset
+    elif b"PaletteLibrary" in files["app/theme_library.py"]:
+        raise ValueError("Missing JAM Themes collection.")
     # Preserve the bundled catalog only when rebuilding revisions that shipped it.
     catalog = "modern-color-schemes.json"
     legacy_path = ("assets/" if source == "src/" else "App/") + catalog

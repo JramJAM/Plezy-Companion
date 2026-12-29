@@ -29,6 +29,16 @@ import editor
 original = editor.Editor
 def start(root, *args, **kwargs):
     window = original(root, *args, **kwargs)
+    library = window.store.palette
+    if len(library.themes) != 26 or library.warning:
+        raise ValueError("Expected all bundled color themes")
+    root.deiconify()
+    root.update_idletasks()
+    window.open_themes()
+    picker = window.theme_picker
+    if len(picker.toggles) != 13 or len(picker.cards) != 14:
+        raise ValueError("Expected thirteen pairs and System Default")
+    picker.close()
     root.after(500, window.close)
     return window
 editor.Editor = start
@@ -58,11 +68,17 @@ def verify(revision):
         prefs, journal = root / "prefs.json", root / "changes.json"
         prefs.write_bytes(b'{"unrelated":42}')
         for name in ("Clean install", "Moved copy é"):
+            if name == "Moved copy é":
+                legacy = json.loads(journal.read_bytes())
+                legacy.update(custom_themes=[{"id": "legacy"}], appearance_theme="legacy")
+                journal.write_text(json.dumps(legacy))
             folder = folder.rename(root / name)
             subprocess.run([sys.executable, "-I", "-B", "-c", PROBE, "--fixture", prefs, journal],
                            cwd=folder, timeout=40, check=True)
             if json.loads(prefs.read_bytes()) != {"unrelated": 42} or not json.loads(journal.read_bytes()):
                 raise ValueError("Fixture settings did not survive launch")
+        if json.loads(journal.read_bytes())["custom_themes"] != [{"id": "legacy"}]:
+            raise ValueError("Legacy data changed")
         if "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print(f"{platform}={fingerprint(files)}", file=out)

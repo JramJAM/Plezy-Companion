@@ -13,7 +13,7 @@ from auto_shaders import DEFAULTS as SHADER_DEFAULTS, expanded_rules
 from settings_validation import (
     LAUNCH_FLAGS, InvalidSetting, checked_json, valid_video_key, validate_document, validate_local,
 )
-from theme_library import RESERVED, SYSTEM, load_themes
+from theme_library import PaletteLibrary, SYSTEM
 
 
 ACTIVE = "mpv_config_text"
@@ -190,9 +190,9 @@ class Conflict(ValueError):
 class Store:
     def __init__(self, preferences, journal, is_running):
         self.backup = journal.with_name("previous-mpv-settings.json")
-        paths = (preferences, journal, self.backup)
+        paths = (preferences, journal, self.backup, journal.with_name("color-themes-v1.json"))
         if len({path.resolve() for path in paths}) != len(paths):
-            raise ValueError("Plezy preferences, companion settings and the MPV backup need separate files.")
+            raise ValueError("Plezy preferences, companion settings, themes and the MPV backup need separate files.")
         self.preferences = preferences
         self.journal = journal
         self.is_running = is_running
@@ -287,23 +287,28 @@ class Store:
         if options != self.local.get("screenshot_organizer"):
             self._save_local({**self.local, "screenshot_organizer": options})
 
-    def set_theme(self, choice):
-        self._save_local({**self.local, "appearance_theme": choice})
+    @property
+    def palette(self):
+        if not hasattr(self, "_palette"):
+            self._palette = PaletteLibrary(self.journal)
+        return self._palette
 
     @property
-    def custom_themes(self):
-        return self.local.get("custom_themes", [])
+    def appearance_choice(self):
+        # Only built-in modes carry over from the old journal. A legacy ID could
+        # itself begin with "theme:" or match a newly bundled theme.
+        value = self.local.get("appearance_theme")
+        if value in ("manual-light", "manual-dark"):
+            return value
+        if self.local.get("palette_version") == 1 and isinstance(value, str) and value.startswith("theme:"):
+            return value
+        return SYSTEM
 
-    def save_themes(self, items):
-        themes = load_themes(items, strict=True)
-        local = {**self.local, "custom_themes": items}
-        choice = local.get("appearance_theme", SYSTEM)
-        # A retired ID must not silently activate a new import on the next launch.
-        if not isinstance(choice, str) or (choice not in RESERVED and
-                                           (choice not in themes or choice not in load_themes(self.custom_themes))):
-            local["appearance_theme"] = SYSTEM
-        self._save_local(local)
-        return themes
+    def set_theme(self, choice):
+        local = self.local.copy()
+        if "palette_version" not in local and "appearance_theme" in local:
+            local.setdefault("legacy_appearance_theme", local["appearance_theme"])
+        self._save_local({**local, "appearance_theme": choice, "palette_version": 1})
 
     @property
     def pending(self):

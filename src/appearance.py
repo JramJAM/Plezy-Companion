@@ -174,8 +174,14 @@ class Appearance:
     def __init__(self, root, choice=None, items=None):
         self.root = root
         self.source = desktop_style.AppearanceSource(root)
-        self.themes = load_themes(items)
-        self.theme_id = choice if isinstance(choice, str) and choice in self.themes else None
+        self.themes = items if isinstance(items, dict) else load_themes(items)
+        # Library preferences have a prefix so opaque IDs cannot impersonate a built-in mode.
+        self.theme_id = None
+        if isinstance(choice, str) and choice.startswith("theme:"):
+            key = choice[6:].casefold()
+            self.theme_id = next((k for k in self.themes if k.casefold() == key), None)
+        elif isinstance(choice, str) and not isinstance(items, dict) and choice in self.themes:
+            self.theme_id = choice
         self.dark_override = (choice == 'manual-dark') if choice in ('manual-dark', 'manual-light') else None
         self.resources, self.theme = self.resolve()
         self.colors = Colors(self.resources, self.theme)

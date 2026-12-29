@@ -242,6 +242,8 @@ class Toolbar:
         for event in ("<Enter>", "<FocusIn>", "<Leave>", "<FocusOut>", "<ButtonPress-1>"):
             e.mode_button.bind(event, e.describe_mode)
             e.theme_button.bind(event, e.describe_mode)
+        for event in ("<Button-3>", "<Shift-ButtonPress-1>", "<Shift-Return>", "<Shift-space>"):
+            e.mode_button.bind(event, e.reset_mode)
         e.update_mode_button()
         self.line(body)
         tabs = app.make(tk.Frame, body, bg=c.navigation)

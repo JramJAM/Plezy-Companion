@@ -158,17 +158,21 @@ Choose **Tools → Startup options** to launch Plezy when Companion opens. You c
 
 ![Startup options for opening the player, showing the switcher, minimizing the editor and sorting screenshots](docs/screenshots/native-startup.png)
 
-Use the **sun or moon** at the top right to switch between light and dark. The icon shows the current mode. Choose the **palette** beside it to open **Color themes**. A new profile starts with **System Default**, which follows your desktop. High contrast takes priority.
+Choose the **palette** at the top right to open **Color themes**. **System Default** follows your desktop. Each of the 13 included themes has light and dark colors. Desktop high contrast takes priority, and your choice returns when high contrast ends.
 
-![Color themes with System Default, three example themes and the Details button](docs/screenshots/native-themes.png)
+1. Click the sun or moon **on a card** to preview its other colors. Click the card to apply and save the version you see. The check mark identifies the active version.
+2. Use **Tab** and **Space** to try a preview with the keyboard. On a card, the arrow keys, **Home** and **End** select and apply themes. Choose **Done** or press **Esc** to close the picker.
+3. The sun or moon **on the toolbar** shows the current mode. Click it to switch between linked versions. With an unpaired theme or System Default, it switches to the opposite standard mode. Right-click or Shift-click it to follow the desktop again.
 
-1. Choose **Add/Remove Themes → Add from JSON…**. Select one or more version 2 theme or collection files. If an ID already exists, you can replace the saved theme or add only new themes.
-2. Choose **Back** to see the colors. Choose **Details** for larger previews. Select a theme to apply and save it immediately. Choose **Done** or press **Esc** to close the window.
-3. To remove a theme, open **Add/Remove Themes**, select its row and choose **Remove Selected**. Removing the active theme restores **System Default**.
+![Color themes showing the Apple dark variant selected and the preview buttons on each card](docs/screenshots/jam-themes.png)
 
-![Manage themes after importing a collection, with Add from JSON and Remove Selected controls](docs/screenshots/native-manager.png)
+Open **Add/remove themes** to manage the light and dark versions separately.
 
-Companion keeps a local copy. Moving the JSON file won’t affect your colors, and removing a theme from Companion leaves the original file alone.
+- **Add themes…** copies themes from one or more JSON files. Companion skips IDs you already have and leaves the original files alone. Choose **Close** to see the new cards.
+- **Export…** saves one version or both linked versions. Save both together in one JSON file or separately in a folder. Adding both files restores the link. You can also right-click a card or press **Shift+F10** for export options. Choose **Export whole collection…** to back up all your colors. Use new filenames to avoid overwriting files.
+- **Remove…** asks for confirmation. Removing the active version restores System Default. Removing only one version leaves the other available on its own.
+
+![Your themes showing separate light and dark versions, Add themes, Export, Remove and Export whole collection](docs/screenshots/jam-manager.png)
 
 ## System Requirements
 
@@ -224,7 +228,7 @@ In native Wayland mode, your desktop decides where windows appear and which one 
 2. Close Plezy. Wait for **Presets are saved to Plezy**, then close Companion.
 3. Back up both [settings folders](#where-to-find-your-settings) privately. If your old copy includes `app/modern-color-schemes.json`, save it before removing that folder. The collection is no longer bundled.
 4. Extract the new download into a **fresh folder**. Use the same account on the same computer. On Linux, repeat setup and recreate your shortcuts.
-5. Check your presets, favorites and series choices. To restore a previous color scheme, [import the saved collection](#choose-what-opens-and-how-it-looks) and select the theme again. Keep the old folder until you’ve verified the new copy.
+5. Check your presets, favorites and series choices. The first upgrade to JAM Themes starts with the 13 included pairs. Older imports stay in the old settings data, outside the picker. To use an older theme again, [add its original JSON file](#choose-what-opens-and-how-it-looks). Later upgrades keep your additions, removals and choice. Keep the old folder until you’ve verified the new copy.
 
 ## Troubleshooting
 
@@ -261,7 +265,7 @@ Check that Companion detects a playing or paused video. Verify the A/B key or th
 
 ### Where to find your settings
 
-Plezy stores presets in `shared_preferences.json`. Companion keeps local choices and pending edits in `changes.json`. Keep both files private.
+Plezy stores presets in `shared_preferences.json`. Companion keeps local choices and pending edits in `changes.json`. After you add or remove a theme, Companion saves your collection in `color-themes-v1.json` beside `changes.json`. Keep your settings files private.
 
 | System | Plezy | Companion |
 | --- | --- | --- |
@@ -269,6 +273,10 @@ Plezy stores presets in `shared_preferences.json`. Companion keeps local choices
 | Linux | `~/.local/share/com.edde746.plezy/` or `~/.local/share/plezy/` | One folder per profile under `~/.config/Plezy MPV Preset Editor/` |
 
 On Windows, press **Windows+R**, paste the folder path and press **Enter**. On Linux, press **Ctrl+H** in the file manager to show hidden folders. Flatpak keeps Plezy data under `~/.var/app/com.edde746.plezy/data/`. Custom Linux data and configuration folders take precedence.
+
+### A theme is missing
+
+To restore a removed built-in theme, use **Add/remove themes → Add themes…** and select `app/assets/JAM Themes.json` from the extracted download. Existing themes stay in place. If Companion reports a damaged collection, close it and back up the file before restoring a good copy.
 
 ### Changes conflict or settings won’t load
 

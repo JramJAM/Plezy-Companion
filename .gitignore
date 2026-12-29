@@ -13,6 +13,7 @@ __pycache__/
 
 # Plezy settings, journals, exports and renamed backups
 *.json
+!/assets/JAM Themes.json
 *.json.*
 *.json~
 *.conf
