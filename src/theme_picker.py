@@ -6,10 +6,10 @@ import locale
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from appearance import contrast, desktop_style
+from appearance import Colors, contrast, desktop_style
 import theme_dialogs as dialogs
 from theme_library import export_name, partner
-from workbench import PATHS, mode_mask, put_mask, rounded
+from workbench import MODULES, PATHS, mode_mask, module_icon, put_mask, rounded
 from viewport import AutoScrollbar, Viewport, wheel_steps
 from desktop import WINDOWS, bind_close, native_wayland, work_area
 
@@ -21,94 +21,43 @@ def symbol(canvas, name, left, center, size, color):
 
 
 def preview(canvas, app, theme, left, top, right):
-    """Draw a fictional album editor entirely in the candidate's colors."""
-    roles = theme.roles
-    scale = (right - left) / 288
-    family = app.typeface().actual("family")
+    """Render Select Module with the candidate palette and a fictional preset."""
+    c = Colors(app.resources, theme)
+    title, small = app.typeface(8, bold=True), app.typeface(8)
+    unit = title.metrics("linespace")
+    pad = round(unit * .52)
+    height = round(unit * 1.60)
+    y = top + height // 2
+    bottom = top + (1 + len(MODULES)) * height
+    rounded(canvas, left, top, right, bottom, 6, fill=c.sidebar, tags="sample-navigationBackground")
+    symbol(canvas, "home", left + pad, y, unit, c.sidebar_text)
+    x = left + 2 * pad + unit
+    canvas.create_text(x, y, text="Select Module", fill=c.sidebar_text, font=title, anchor="w")
+    available = right - x - title.measure("Select Module") - 2 * pad
+    preset = "Preset  ·  Blue Hour" if small.measure("Preset  ·  Blue Hour") <= available else "Blue Hour"
+    if small.measure(preset) <= available:
+        canvas.create_text(right - pad, y, text=preset, fill=c.sidebar_text, font=small, anchor="e")
 
-    def x(n):
-        return left + n * scale
-
-    def y(n):
-        return top + n * scale
-
-    def box(a, b, c, d, fill, edge=None, radius=3):
-        rounded(canvas, x(a), y(b), x(c), y(d), radius * scale, fill=roles[fill],
-                outline=roles[edge] if edge else "", tags="sample-" + fill)
-
-    def label(a, b, text, ink, size=10, bold=False):
-        font = (family, -max(1, round(size * scale)), "bold" if bold else "normal")
-        canvas.create_text(x(a), y(b), text=text, fill=roles[ink], anchor="w",
-                           font=font, tags="sample-" + ink)
-
-    box(0, 0, 288, 116, "appBackground", "controlBorder", 6)
-    if WINDOWS:
-        box(1, 1, 74, 115, "navigationBackground", radius=5)
-        label(10, 16, "Gallery", "navigationText", 13, True)
-        label(11, 40, "Library", "navigationText")
-        box(6, 53, 69, 73, "selectedBackground")
-        label(11, 63, "Albums", "selectedForeground", bold=True)
-        label(11, 86, "Favorites", "navigationText")
-        label(82, 14, "Edit album", "primaryText", 12, True)
-        box(222, 6, 280, 22, "successBackground", radius=8)
-        label(228, 14, "✓  Synced", "successForeground", 9)
-        box(81, 27, 280, 110, "surface", "decorativeBorder", 4)
-        label(181, 41, "Album name", "secondaryText", bold=True)
-        box(181, 51, 275, 71, "inputBackground", "inputBorder")
-        label(185, 61, "Weekend away", "inputText")
-        box(183, 79, 228, 99, "secondaryAction", "controlBorder")
-        label(188, 89, "Cancel", "onSecondaryAction")
-        box(233, 79, 275, 99, "primaryAction")
-        label(240, 89, "Save", "onPrimaryAction", bold=True)
-        cover = (86, 32, 89, 73)
-    else:
-        label(9, 12, "Live preview", "primaryText", 12, True)
-        box(223, 5, 281, 21, "selectedBackground", radius=8)
-        label(232, 13, "Normal", "selectedForeground", 9, True)
-        box(6, 26, 282, 110, "surface", radius=5)
-        box(6, 26, 70, 110, "navigationBackground")
-        label(14, 39, "Gallery", "navigationText", 11, True)
-        label(14, 57, "Library", "navigationText", 9, True)
-        box(10, 66, 65, 83, "selectedBackground")
-        label(14, 74, "Albums", "selectedForeground", 9, True)
-        label(14, 94, "Favorites", "navigationText", 9, True)
-        label(75, 39, "Edit album", "primaryText", 11, True)
-        label(185, 55, "Album name", "secondaryText", 9, True)
-        box(185, 64, 275, 81, "inputBackground")
-        label(190, 72, "Weekend away", "inputText", 9, True)
-        box(229, 86, 275, 103, "primaryAction")
-        label(239, 94, "Save", "onPrimaryAction", 10, True)
-        cover = (75, 49, 103, 54)
-    album_cover(canvas, theme, x(cover[0]), y(cover[1]), scale * cover[2], scale * cover[3])
-    return round(y(116))
-
-
-def album_cover(canvas, theme, left, top, width, height):
-    """A mountain lake at sunset, independent of files and editor content."""
-    sky, shade, _, lake, shore = theme.swatches
-    sun = theme.roles["graphicAccent"]
-
-    def x(n):
-        return left + width * n / 100
-
-    def y(n):
-        return top + height * n / 100
-
-    def shape(color, *points):
-        canvas.create_polygon([(x(a), y(b)) for a, b in points], fill=color)
-
-    canvas.create_rectangle(left, top, x(100), y(100), fill=theme.roles["alternateSurface"], outline="")
-    radius = height * .13
-    canvas.create_oval(x(67)-radius, y(26)-radius, x(67)+radius, y(26)+radius, fill=sun, outline="")
-    shape(lake, (0, 54), (24, 17), (45, 43), (56, 30), (73, 48),
-          (89, 23), (100, 35), (100, 100), (0, 100))
-    shape(theme.roles["primaryText"], (15, 31), (24, 17), (36, 32), (26, 26), (24, 30), (21, 26))
-    shape(shade, (0, 41), (36, 60), (100, 46), (100, 55), (0, 65))
-    for i, length in enumerate((10, 5, 8, 3)):
-        canvas.create_line(x(67-length), y(66+i*6), x(67+length), y(66+i*6), fill=sky)
-    shape(shore, (0, 71), (53, 100), (0, 100))
-    for a, b in ((7, 44), (17, 55), (26, 64), (34, 75)):
-        shape(shore, (a, b), (a-5, 80+a/2), (a+5, 80+a/2))
+    for i, name in enumerate(MODULES):
+        edge = top + (i + 1) * height
+        y = edge + height // 2
+        bg = c.row_background(i)
+        canvas.create_rectangle(left, edge, right, edge + height, fill=bg, outline="", tags="surface" if not i % 2 else "alternateSurface")
+        canvas.create_line(left, edge, right, edge, fill=c.border)
+        size = round(unit * 1.2)
+        ink = c.panel_accent if contrast(c.panel_accent, bg) >= 3 else c.panel_text
+        module_icon(canvas, name, size, ink, bg, left + pad, y - size // 2)
+        x = left + 2 * pad + size
+        canvas.create_text(x, y, text=name, fill=c.panel_text, font=title, anchor="w")
+        start = right - 4 * pad - small.measure("Open")
+        if x + title.measure(name) + pad <= start:
+            rounded(canvas, start, y - pad - 1, right - pad, y + pad + 1, 4,
+                    fill=c.secondary_button if i else c.button, outline=c.strong if i else c.button,
+                    tags="secondaryAction" if i else "primaryAction")
+            canvas.create_text((start + right - pad) // 2, y, text="Open", font=small,
+                               fill=c.secondary_button_text if i else c.button_text)
+    rounded(canvas, left, top, right, bottom, 6, fill="", outline=c.strong)
+    return bottom
 
 
 def short_text(text, limit=120):

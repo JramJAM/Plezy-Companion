@@ -389,14 +389,12 @@ class ThemeTests(unittest.TestCase):
                     self.assertEqual(image.get(int(size * .225), int(size * .525)), channels(ink))
 
     def assert_preview(self, row, theme):
-        roles = ["appBackground", "navigationBackground", "navigationText", "surface", "primaryText",
-                 "secondaryText", "selectedBackground", "selectedForeground", "inputBackground",
-                 "inputText", "primaryAction", "onPrimaryAction"]
-        if sys.platform == "win32":
-            roles += ["successBackground", "successForeground", "secondaryAction", "onSecondaryAction"]
-            self.assertEqual(row.itemcget("sample-inputBackground", "outline"), theme.roles["inputBorder"])
-        for role in roles:
-            self.assertEqual(row.itemcget("sample-" + role, "fill"), theme.roles[role])
+        self.assertEqual(row.itemcget("sample-navigationBackground", "fill"), theme.roles["navigationBackground"])
+        for role in ("surface", "alternateSurface", "primaryAction", "secondaryAction"):
+            self.assertEqual(row.itemcget(role, "fill"), theme.roles[role])
+        labels = [row.itemcget(i, "text") for i in row.find_all() if row.type(i) == "text"]
+        self.assertIn("Select Module", labels)
+        self.assertTrue(any("Blue Hour" in label for label in labels))
 
     def test_appearance_fade(self):
         self.motion.return_value = True
@@ -410,6 +408,7 @@ class ThemeTests(unittest.TestCase):
             key = next(iter(picker.toggles))
             other = partner(app.themes, app.themes[key])
             before = app.colors.bg
+            self.assert_preview(picker.cards[key].master, app.themes[key])
             picker.toggles[key].invoke()
             self.assert_preview(picker.cards[other.id].master, other)
             self.assertIsNone(fade.job)
@@ -769,8 +768,8 @@ class ThemeTests(unittest.TestCase):
                     self.assert_preview(row, theme)
                     labels = [row.itemcget(i, "text") for i in row.find_all() if row.type(i) == "text"]
                     for label in (theme.description, "Dark" if theme.dark else "Light",
-                                  "Gallery", "Library", "Albums", "Favorites", "Edit album",
-                                  "Album name", "Weekend away", "Save"):
+                                  "Conf Control", "Auto Shaders", "Subtitle Control",
+                                  "Per-Show Settings", "Screenshot Sorter", "Open"):
                         self.assertIn(label, labels)
                     for widget in (root, sw.window, sw.full, sw.compact, sw.key_recorder.window,
                                    picker.window, *editor.pages.values()):
