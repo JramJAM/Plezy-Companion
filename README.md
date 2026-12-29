@@ -160,11 +160,11 @@ Choose **Tools → Startup options** to launch Plezy when Companion opens. You c
 
 Choose the **palette** at the top right to open **Color themes**. **System Default** follows your desktop. Each of the 13 included themes has light and dark colors. Desktop high contrast takes priority, and your choice returns when high contrast ends.
 
-1. Click the sun or moon **on a card** to preview its other colors. Click the card to apply and save the version you see. The check mark identifies the active version.
+1. Click the sun or moon **on a card** to preview its other colors. The sample album shows how fields, buttons and selected items will look. Click the card to apply and save the version you see. Colors fade briefly when desktop animations are available and high contrast is off. The check mark identifies the active version.
 2. Use **Tab** and **Space** to try a preview with the keyboard. On a card, the arrow keys, **Home** and **End** select and apply themes. Choose **Done** or press **Esc** to close the picker.
 3. The sun or moon **on the toolbar** shows the current mode. Click it to switch between linked versions. With an unpaired theme or System Default, it switches to the opposite standard mode. Right-click or Shift-click it to follow the desktop again.
 
-![Color themes showing the Apple dark variant selected and the preview buttons on each card](docs/screenshots/jam-themes.png)
+![Album previews with Apple Dark selected and a light or dark preview button on each card](docs/screenshots/album-themes.png)
 
 Open **Add/remove themes** to manage the light and dark versions separately.
 

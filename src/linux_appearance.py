@@ -41,6 +41,30 @@ def _get(settings, key, default):
     return default
 
 
+def ease_out(time):
+    """GTK CSS ease-out is cubic-bezier(0, 0, .58, 1). Invert its time axis."""
+    if time <= 0 or time >= 1:
+        return time
+    low, high = 0.0, 1.0
+    for _ in range(20):
+        t = (low + high) / 2
+        if t * t * (1.74 - .74 * t) < time:
+            low = t
+        else:
+            high = t
+    return t * t * (3 - 2 * t)
+
+
+def animations_enabled(source):
+    if not source.gtk:
+        # A Tk-only session cannot tell us whether motion was disabled.
+        return False
+    source.dispatch()
+    return (source.gtk.get_property("gtk-enable-animations")
+            and _get(source.interface, "enable-animations", True)
+            and not source.high_contrast())
+
+
 class AppearanceSource:
     def __init__(self, root):
         from appearance import rgb
@@ -70,6 +94,17 @@ class AppearanceSource:
         path = Gtk.WidgetPath.new()
         path.append_type(Gtk.Window)
         self.style.set_path(path)
+
+    def dispatch(self):
+        # Dispatch a bounded batch without entering a second event loop.
+        for _ in range(16):
+            if not self.loop.iteration(False):
+                break
+
+    def high_contrast(self):
+        theme = os.environ.get("GTK_THEME") or self.gtk.get_property("gtk-theme-name") or ""
+        return (_get(self.accessibility, "high-contrast", False)
+                or "highcontrast" in theme.lower().replace("-", ""))
 
     def color(self, role, fallback):
         from appearance import rgb
@@ -104,20 +139,14 @@ def read_resources(source):
     transparent = True
     scale, family, fixed, ratio = 100, "", "", 1
     if source.gtk:
-        # GTK receives theme and display updates on the GLib main context.
-        # Dispatch a bounded batch without entering a second event loop.
-        for _ in range(16):
-            if not source.loop.iteration(False):
-                break
+        source.dispatch()
         gtk = source.gtk.get_property
         bg = source.color("theme_base_color", source.color("theme_bg_color", bg))
         fg = source.color("theme_text_color", source.color("theme_fg_color", fg))
         accent = source.color("accent_bg_color", source.color("theme_selected_bg_color", accent))
         selected = source.color("accent_fg_color", source.color("theme_selected_fg_color", selected))
         override = os.environ.get("GTK_THEME")
-        theme = override or gtk("gtk-theme-name") or ""
-        high = (_get(source.accessibility, "high-contrast", False)
-                or "highcontrast" in theme.lower().replace("-", ""))
+        high = source.high_contrast()
         if not high and not override:
             scheme = _get(source.interface, "color-scheme", "default")
             dark = luminance(bg) < luminance(fg)

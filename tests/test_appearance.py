@@ -77,6 +77,7 @@ class AppearanceTests(unittest.TestCase):
         finally:
             source.close()
 
+    @patch("appearance.desktop_style.animations_enabled", new=lambda source: False)
     def test_running_editor(self):
         actual = system_resources()
         dark = replace(actual, dark=True, high_contrast=False, transparent=True, scale=100,

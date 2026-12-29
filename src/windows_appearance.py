@@ -4,8 +4,11 @@
 """Read Windows Personalization and update Windows frames and notifications."""
 import ctypes as c
 from ctypes import wintypes as w
+import tkinter as tk
 import uuid
 import winreg
+
+from windows import api
 
 SYMBOL_FAMILY = "Segoe UI Symbol"
 SYSTEM_NAME = "Windows"
@@ -17,6 +20,145 @@ def setting(path, name, default):
             return winreg.QueryValueEx(key, name)[0]
     except OSError:
         return default
+
+
+def ease_out(time):
+    return 1 - (1 - time) ** 2
+
+
+def animations_enabled(source):
+    enabled = w.BOOL()
+    return bool(c.windll.user32.SystemParametersInfoW(
+        0x1042, 0, c.byref(enabled), 0) and enabled.value)  # SPI_GETCLIENTAREAANIMATION
+
+
+# Keep the fade inside Tk's wrapper. A layered child follows the owner and
+# stays below modal dialogs, even with topmost or translucent windows.
+_user = c.WinDLL("user32")
+_gdi = c.WinDLL("gdi32")
+_ancestor = api(_user, "GetAncestor", w.HWND, w.HWND, w.UINT)
+_window = api(_user, "GetWindow", w.HWND, w.HWND, w.UINT)
+_new_window = api(_user, "CreateWindowExW", w.HWND, w.DWORD, w.LPCWSTR, w.LPCWSTR,
+                  w.DWORD, c.c_int, c.c_int, c.c_int, c.c_int, w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID)
+_message = api(_user, "SendMessageW", w.HANDLE, w.HWND, w.UINT, w.WPARAM, w.HANDLE)
+_get_dc = api(_user, "GetDC", w.HDC, w.HWND)
+_memory_dc = api(_gdi, "CreateCompatibleDC", w.HDC, w.HDC)
+_new_bitmap = api(_gdi, "CreateCompatibleBitmap", w.HBITMAP, w.HDC, c.c_int, c.c_int)
+_select = api(_gdi, "SelectObject", w.HANDLE, w.HDC, w.HANDLE)
+
+
+def _client_size(owner):
+    rect = w.RECT()
+    if (_user.IsWindowVisible(owner) and not _user.IsIconic(owner)
+            and _user.GetClientRect(owner, c.byref(rect))):
+        return rect.right, rect.bottom
+    return 0, 0
+
+
+def _snapshot(client, width, height):
+    # SRCCOPY from the Tk client only, excluding any older layered fades.
+    source = w.HDC(_get_dc(client))
+    if not source:
+        return None
+    try:
+        target = w.HDC(_memory_dc(source))
+        if not target:
+            return None
+        try:
+            bitmap = _new_bitmap(source, width, height)
+            if not bitmap:
+                return None
+            old = _select(target, bitmap)
+            if old:
+                copied = _gdi.BitBlt(target, 0, 0, width, height, source, 0, 0, 0x00cc0020)
+                _select(target, old)
+                if copied:
+                    return bitmap
+            _gdi.DeleteObject(w.HBITMAP(bitmap))
+        finally:
+            _gdi.DeleteDC(target)
+    finally:
+        _user.ReleaseDC(client, source)
+    return None
+
+
+class _Fade:
+    def __init__(self, owner, size, bitmap):
+        self.owner, self.size = owner, size
+        self.bitmaps = {bitmap}
+        # WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+        # WS_CHILD | WS_DISABLED | SS_BITMAP. Input goes to the live controls.
+        self.child = w.HWND(_new_window(0x08080020, "Static", None, 0x4800000e,
+                                        0, 0, *size, owner, None, None, None))
+
+    def show(self, client, bitmap):
+        if not self.child:
+            return False
+        _message(self.child, 0x172, 0, bitmap)  # STM_SETIMAGE
+        image = _message(self.child, 0x173, 0, None)  # STM_GETIMAGE
+        if not image:
+            return False
+        self.bitmaps.add(image)  # Static can make its own copy of a bitmap.
+        # Insert immediately above the client, below any fade still finishing.
+        above = _window(client, 3)  # GW_HWNDPREV
+        if above == self.child.value:
+            above = _window(self.child, 3)
+        if not (_user.SetLayeredWindowAttributes(self.child, 0, 255, 2)
+                and _user.SetWindowPos(self.child, w.HWND(above), 0, 0, *self.size, 0x50)):
+            return False
+        # Windows defers painting WS_EX_TRANSPARENT until the siblings redraw.
+        # Render the Static now so the live controls never flash through first.
+        target = _get_dc(self.child)
+        if not target:
+            return False
+        try:
+            _message(self.child, 0x318, target, 4)  # WM_PRINTCLIENT, PRF_CLIENT
+        finally:
+            _user.ReleaseDC(self.child, w.HDC(target))
+        return True
+
+    def paint(self, progress):
+        if not self.child:
+            return
+        if (progress >= 1 or _client_size(self.owner) != self.size
+                or _ancestor(self.child, 1) != self.owner.value):
+            self.close()
+            return
+        alpha = round(255 * (1 - progress))
+        if not _user.SetLayeredWindowAttributes(self.child, 0, alpha, 2):
+            self.close()
+
+    def close(self):
+        if self.child and _ancestor(self.child, 1) == self.owner.value:
+            _user.DestroyWindow(self.child)
+        self.child = None
+        for bitmap in self.bitmaps:
+            _gdi.DeleteObject(w.HBITMAP(bitmap))
+        self.bitmaps.clear()
+
+
+def capture_fade(window):
+    """Cover a visible client with its previous frame until the shared timer fades it."""
+    try:
+        if not window.winfo_viewable() or window.overrideredirect():
+            return None
+        client = w.HWND(window.winfo_id())
+    except tk.TclError:
+        return None
+    owner = w.HWND(_ancestor(client, 2))  # GA_ROOT
+    if not owner or _ancestor(client, 1) != owner.value:
+        return None
+    size = _client_size(owner)
+    # Bound the source bitmap to 36 MiB and skip mid-resize captures.
+    if not 0 < size[0] * size[1] <= 4096 * 2304 or _client_size(client) != size:
+        return None
+    bitmap = _snapshot(client, *size)
+    if bitmap:
+        fade = _Fade(owner, size, bitmap)
+        if fade.show(client, bitmap):
+            return fade
+        fade.close()
+    return None
 
 
 class AppearanceSource:

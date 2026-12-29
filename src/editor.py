@@ -117,8 +117,15 @@ class Editor:
         finally:
             self.appearance_job = self.root.after(750, self.refresh_appearance)
 
-    def apply_appearance(self, *, selection_changed=False):
-        changed = self.appearance.refresh()
+    def paint_transition(self, colors):
+        # Interpolate only the presentation. The selected palette, controls
+        # and saved choice already refer to the destination.
+        self.appearance.paint_widgets(colors, frame=True)
+        self.appearance.configure_styles(colors)
+        workbench.configure_styles(self.appearance, colors)
+
+    def apply_appearance(self, *, selection_changed=False, animate=False):
+        changed = self.appearance.refresh(animate=animate)
         if changed:
             self.appearance.configure_styles()
             workbench.configure_styles(self.appearance)
@@ -134,6 +141,8 @@ class Editor:
             self.update_mode_button()
             if self.theme_picker:
                 self.theme_picker.refresh()
+        if changed and animate:
+            self.appearance.fade.play(self.paint_transition)
 
     def open_themes(self):
         self.mode_hint.place_forget()
@@ -158,9 +167,10 @@ class Editor:
                 return
         if not self.store.palette.unavailable:
             self.store.palette.warning = None
+        changed = (theme_id, manual) != (self.appearance.theme_id, self.appearance.dark_override)
         self.appearance.theme_id = theme_id
         self.appearance.dark_override = manual
-        self.apply_appearance(selection_changed=True)
+        self.apply_appearance(selection_changed=True, animate=changed)
 
     def import_themes(self, paths):
         try:
@@ -189,7 +199,7 @@ class Editor:
                 self.store.set_theme(SYSTEM)
             except OSError:
                 self.store.palette.warning = "Theme removed. Could not save System Default."
-        self.apply_appearance(selection_changed=True)
+        self.apply_appearance(selection_changed=True, animate=active)
         return "Theme removed. System Default selected." if active else "Theme removed."
 
     def mode_partner(self):

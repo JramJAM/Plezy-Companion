@@ -7,6 +7,7 @@ import sys
 import tempfile
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from theme_samples import samples
@@ -59,7 +60,8 @@ class SwitcherTests(unittest.TestCase):
             key = KeyboardShortcut(ord("B") if WINDOWS else "B", MOD_CONTROL | MOD_SHIFT)
             recorder.capture(key)
             self.editor.appearance.themes = load_themes(samples(1))
-            self.editor.select_theme("sample-0")
+            with patch("appearance.desktop_style.animations_enabled", return_value=False):
+                self.editor.select_theme("sample-0")
             self.root.update()
             caps = recorder.keys.winfo_children()
             self.assertEqual("".join(cap["text"] for cap in caps), key.label)

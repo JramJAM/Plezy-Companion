@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from theme_samples import samples
-from appearance import Appearance, Colors, contrast
+from appearance import Appearance, Colors, contrast, desktop_style
 from viewport import Viewport
 
 
@@ -26,6 +26,7 @@ class LinuxAppearanceTests(unittest.TestCase):
             app = Appearance(self.root)
         self.addCleanup(app.close)
         self.assertIsNone(app.source.gtk)
+        self.assertFalse(desktop_style.animations_enabled(app.source))
         self.assertGreaterEqual(contrast(app.colors.bg, app.colors.text), 4.5)
         self.assertGreater(app.typeface().metrics("linespace"), 0)
         view = Viewport(self.root, app)
@@ -63,15 +64,18 @@ class LinuxAppearanceTests(unittest.TestCase):
         with patch.object(source, "gtk") as gtk, patch.object(source, "style") as style:
             style.get_screen.return_value.is_composited.return_value = True
             style.get_screen.return_value.get_root_window.return_value.get_scale_factor.return_value = 1
-            gtk.get_property.side_effect = {
+            settings = {
+                "gtk-enable-animations": True,
                 "gtk-font-name": "Sans 10",
                 "gtk-xft-dpi": 120 * 1024,
                 "gtk-theme-name": "test",
-            }.__getitem__
+            }
+            gtk.get_property.side_effect = settings.__getitem__
             style.lookup_color.side_effect = lookup
             with patch.dict(os.environ, GTK_THEME="HighContrast"):
                 self.assertTrue(app.refresh())
                 self.assertTrue(app.resources.high_contrast)
+                self.assertFalse(desktop_style.animations_enabled(source))
                 self.assertIsNone(app.theme)
                 self.assertEqual(app.resources.scale, 125)
                 self.assertEqual(app.typeface().cget("size"), -17)
@@ -80,3 +84,7 @@ class LinuxAppearanceTests(unittest.TestCase):
             with patch.dict(os.environ, GTK_THEME="Adwaita"), patch.object(source, "accessibility", None):
                 self.assertTrue(app.refresh())
                 self.assertEqual(app.theme.id, app.theme_id)
+                with patch.object(source, "interface", None):
+                    self.assertTrue(desktop_style.animations_enabled(source))
+                    settings["gtk-enable-animations"] = False
+                    self.assertFalse(desktop_style.animations_enabled(source))

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Apply desktop resources or a personal theme to Tk widgets."""
+from copy import copy
+from time import monotonic
 from dataclasses import dataclass, replace
 import sys
 import weakref
@@ -170,6 +172,101 @@ class Colors:
         return self.alternate_row if index % 2 else self.row
 
 
+class AppearanceFade:
+    """Fade the last Windows frame or interpolate Linux roles on Tk's UI thread."""
+    duration = .200
+
+    def __init__(self, app):
+        self.app = app
+        self.job = None
+        self.layers = {}
+        self.origin = self.current = self.started = None
+
+    def enabled(self):
+        return (not self.app.resources.high_contrast
+                and desktop_style.animations_enabled(self.app.source))
+
+    def prepare(self):
+        # A new Windows layer sits below any fading layers. Never capture an
+        # unchanged, fully opaque frame twice during repeated key events.
+        if hasattr(desktop_style, "capture_fade"):
+            covered = {window for window, start in self.layers.values() if start is None}
+            for window in self.windows(self.app.root):
+                if window not in covered:
+                    layer = desktop_style.capture_fade(window)
+                    if layer:
+                        self.layers[layer] = (window, None)
+        elif self.app.root.winfo_viewable():
+            self.origin = self.current or self.app.colors
+            self.started = None
+
+    def windows(self, parent):
+        if isinstance(parent, (tk.Tk, tk.Toplevel)):
+            yield parent
+        for child in parent.winfo_children():
+            yield from self.windows(child)
+
+    def play(self, paint):
+        if self.layers or self.origin:
+            if self.job:
+                self.app.root.after_cancel(self.job)
+            self.paint = paint
+            if self.origin:
+                self.paint(self.origin)
+            self.job = self.app.root.after_idle(self.step)
+
+    def stop(self, *, restore=True):
+        if self.job:
+            self.app.root.after_cancel(self.job)
+            self.job = None
+        for layer in self.layers:
+            layer.close()
+        self.layers.clear()
+        if restore and self.origin:
+            self.paint(self.app.colors)
+        self.origin = self.current = self.started = None
+
+    def step(self):
+        self.job = None
+        if not self.enabled():
+            self.stop()
+            return
+        now = monotonic()
+        for layer, (window, start) in list(self.layers.items()):
+            if start is None:
+                start = now
+                self.layers[layer] = window, start
+            if now - start >= self.duration or not window.winfo_exists() or not window.winfo_viewable():
+                layer.close()
+                del self.layers[layer]
+            else:
+                layer.paint(desktop_style.ease_out((now - start) / self.duration))
+        if self.origin:
+            if self.started is None:
+                # play() painted the initial colors before the first layout.
+                self.started = now
+                self.current = self.origin
+                self.job = self.app.root.after(16, self.step)
+                return
+            elapsed = now - self.started
+            if elapsed >= self.duration or not self.app.root.winfo_viewable():
+                self.stop()
+                return
+            amount = desktop_style.ease_out(elapsed / self.duration)
+            self.current = copy(self.app.colors)
+            for role, value in vars(self.current).items():
+                if isinstance(value, Color):
+                    color = blend(getattr(self.origin, role), value, amount)
+                    setattr(self.current, role, Color(role, color))
+            self.paint(self.current)
+        if self.layers or self.origin:
+            # Count rendering time towards each frame and the final deadline.
+            start = self.started if self.origin else min(start for _, start in self.layers.values())
+            deadline = min(now + .016, start + self.duration)
+            delay = max(1, round((deadline - monotonic()) * 1000))
+            self.job = self.app.root.after(delay, self.step)
+
+
 class Appearance:
     def __init__(self, root, choice=None, items=None):
         self.root = root
@@ -187,6 +284,7 @@ class Appearance:
         self.colors = Colors(self.resources, self.theme)
         self.bindings = weakref.WeakKeyDictionary()
         self.fonts = {}
+        self.fade = AppearanceFade(self)
         root.bind_all("<Map>", self.on_map, add="+")
         self.scale_focus = root.register(self.scale_takes_focus)
         for control in ("TButton", "TCheckbutton"):
@@ -206,14 +304,14 @@ class Appearance:
         widget = self.root.nametowidget(name)
         return widget.winfo_viewable() and widget["state"] != "disabled"
 
-    def configure_styles(self):
+    def configure_styles(self, colors=None):
         root = self.root
         style = ttk.Style(root)
         res = self.resources
         # Clam lets Tk recolor every control without changing its metrics.
         if style.theme_use() != "clam":
             style.theme_use("clam")
-        colors = self.colors
+        colors = colors or self.colors
         style.configure(".", font=self.typeface(), background=colors.panel,
                         foreground=colors.caption, fieldbackground=colors.input, troughcolor=colors.bg,
                         bordercolor=colors.border, lightcolor=colors.panel, darkcolor=colors.border,
@@ -346,6 +444,7 @@ class Appearance:
                        bg=getattr(self.colors, token + "_bg") if message else background)
 
     def close(self):
+        self.fade.stop(restore=False)
         self.source.close()
 
     def typeface(self, size=10, bold=False, fixed=False, underline=False):
@@ -376,16 +475,30 @@ class Appearance:
                                 foreground=resources.background)
         return resources, None
 
-    def refresh(self):
+    def paint_widgets(self, colors, *, frame=False):
+        intermediate = frame and colors is not self.colors
+        for widget, roles in list(self.bindings.items()):
+            if not widget.winfo_exists() or (intermediate and not widget.winfo_viewable()):
+                continue
+            widget.configure(**{key: getattr(colors, role) for key, role in roles.items()})
+            if frame:
+                for tag, role in getattr(widget, "fade_fills", {}).items():
+                    widget.itemconfigure(tag, fill=getattr(colors, role))
+
+    def refresh(self, *, animate=False):
         resources, theme = self.resolve()
         previous = self.resources
-        if resources == previous and theme is self.theme:
+        if resources == previous and theme == self.theme and not animate:
+            if self.fade.job and not self.fade.enabled():
+                self.fade.stop()
             return False
+        if animate and not resources.high_contrast and self.fade.enabled():
+            self.fade.prepare()
+        else:
+            self.fade.stop(restore=False)
         self.resources, self.theme = resources, theme
         self.colors = Colors(resources, theme)
-        for widget, roles in list(self.bindings.items()):
-            if widget.winfo_exists():
-                widget.configure(**{key: getattr(self.colors, role) for key, role in roles.items()})
+        self.paint_widgets(self.colors)
         if (resources.scale != previous.scale or resources.family != previous.family
                 or resources.fixed_family != previous.fixed_family or resources.fixed_ratio != previous.fixed_ratio):
             for key, target in self.fonts.items():

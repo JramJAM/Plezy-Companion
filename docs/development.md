@@ -98,6 +98,8 @@ Use disposable preferences and a journal containing old `custom_themes` and an o
 
 Both a clean profile and an upgrade should show System Default followed by 13 alphabetized cards. Preview with Tab and Space, apply with Enter, and check arrow keys, Home, End, Escape and focus restoration. Resize from three columns to one. Check a linked pair with different names, a one-way link, two same-mode links and high contrast. Verify the toolbar follows reciprocal links, otherwise selects manual mode, and resets with right-click or Shift-click. Check open dialogs, the switcher and an unsaved draft.
 
+Check that toggling a preview changes only the sample album and swatches. Applying a different appearance fades over 200 ms with quadratic ease-out on Windows and CSS ease-out on Linux. Check rapid changes and switching back to System Default. Disable animation in a test provider and simulate high contrast to verify immediate updates. Windows fades the previous client frame. Linux interpolates colors when GTK reports that animations are enabled.
+
 Use Add/remove themes to add a single theme and a collection. Check validation, duplicate IDs, removal, failed saves and reopening after moving the input files. The first library edit records the offered IDs in `jamDefaultThemes`. Previously removed IDs stay removed, even after clearing the library. Compare exports with Theme Builder’s reader. Verify one Source field per file, all 40 roles and five swatches, exact extension metadata, the light-first pair, separate variants retaining their links and whole-collection order. Check both packages against the exact bundled asset in Git.
 
 ## Stage a runnable copy

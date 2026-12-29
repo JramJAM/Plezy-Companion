@@ -35,9 +35,9 @@ def split_page(page, editor, left, right):
     return panes
 
 
-def configure_styles(app):
+def configure_styles(app, colors=None):
     style = ttk.Style(app.root)
-    c = app.colors
+    c = colors or app.colors
     for name, bg, fg, focus in (
         ("Flat.TButton", c.navigation, c.sidebar_text, c.navigation_edge),
         ("Current.Tab.Flat.TButton", c.navigation, c.sidebar_text, c.navigation_edge),
@@ -529,6 +529,7 @@ class ModuleCards:
         for name in MODULES:
             button = ttk.Button(self.group, text=name, takefocus=True, command=lambda n=name: editor.open_page(n))
             face = app.make(tk.Canvas, button, bg=app.colors.bg, highlightthickness=0, cursor="hand2")
+            face.fade_fills = {"edge": "panel", "title": "panel_text", "description": "panel_muted"}
             face.place(relwidth=1, relheight=1, bordermode="outside")
             self.cards.append(face)
             face.bind("<Enter>", self.enter)
@@ -625,7 +626,7 @@ def rounded(canvas, x, y, right, bottom, radius, **options):
 
 
 def module_icon(canvas, name, size, ink, bg, left, top):
-    """Share icon geometry between navigation, home and the theme picker."""
+    """Share icon geometry between navigation and home."""
     scale = size / 16
     stroke = max(1, scale)
     for path in PATHS[name]:

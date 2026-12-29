@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from theme_samples import samples
-from appearance import Colors, desktop_style, channels, contrast, read_resources
+from appearance import Colors, blend, desktop_style, channels, contrast, read_resources
 from editor import Editor
 from workbench import mode_mask
 from presets import Store
@@ -43,6 +43,9 @@ class ThemeTests(unittest.TestCase):
         provider = patch("appearance.read_resources", return_value=self.system)
         self.windows = provider.start()
         self.addCleanup(provider.stop)
+        motion = patch("appearance.desktop_style.animations_enabled", return_value=False)
+        self.motion = motion.start()
+        self.addCleanup(motion.stop)
 
     @contextmanager
     def running_editor(self, *, seed=True):
@@ -316,7 +319,7 @@ class ThemeTests(unittest.TestCase):
             line = editor.appearance.typeface().metrics("linespace")
             for card in cards[1:]:
                 self.assertEqual(len(card.master.find_withtag("swatch")), 5)
-                self.assertTrue(card.master.find_withtag("preview"))
+                self.assertTrue(card.master.find_withtag("sample-navigationBackground"))
             for columns in (3, 2, 1, 3):
                 width = 70 + max(300, 17 * line) * columns
                 picker.window.geometry(f"{width}x560")
@@ -355,13 +358,13 @@ class ThemeTests(unittest.TestCase):
             self.windows.return_value = replace(self.system, scale=225, high_contrast=True)
             editor.apply_appearance()
             root.update()
-            self.assertFalse(preview.find_withtag("preview"))
+            self.assertFalse(preview.find_withtag("sample-navigationBackground"))
             self.assertFalse(preview.find_withtag("swatch"))
             self.assertTrue(picker.done.winfo_ismapped())
             self.windows.return_value = replace(self.system, scale=225)
             editor.apply_appearance()
             root.update()
-            self.assertTrue(preview.find_withtag("preview"))
+            self.assertTrue(preview.find_withtag("sample-navigationBackground"))
             self.assertLess(picker.columns, 3)
             self.assertTrue(preview.find_withtag("selected"))
 
@@ -384,6 +387,124 @@ class ThemeTests(unittest.TestCase):
                     self.assertEqual(image.get(int(size * .4), size // 2), channels(background))
                     self.assertEqual(image.get(0, 0), channels(background))
                     self.assertEqual(image.get(int(size * .225), int(size * .525)), channels(ink))
+
+    def assert_preview(self, row, theme):
+        roles = ["appBackground", "navigationBackground", "navigationText", "surface", "primaryText",
+                 "secondaryText", "selectedBackground", "selectedForeground", "inputBackground",
+                 "inputText", "primaryAction", "onPrimaryAction"]
+        if sys.platform == "win32":
+            roles += ["successBackground", "successForeground", "secondaryAction", "onSecondaryAction"]
+            self.assertEqual(row.itemcget("sample-inputBackground", "outline"), theme.roles["inputBorder"])
+        for role in roles:
+            self.assertEqual(row.itemcget("sample-" + role, "fill"), theme.roles[role])
+
+    def test_appearance_fade(self):
+        self.motion.return_value = True
+        with self.running_editor(seed=False) as editor, patch("appearance.monotonic", return_value=10) as clock:
+            app = editor.appearance
+            fade = app.fade
+            editor.open_themes()
+            picker = editor.theme_picker
+            root = editor.root
+            root.update()
+            key = next(iter(picker.toggles))
+            other = partner(app.themes, app.themes[key])
+            before = app.colors.bg
+            picker.toggles[key].invoke()
+            self.assert_preview(picker.cards[other.id].master, other)
+            self.assertIsNone(fade.job)
+            self.assertEqual(root["bg"], before)
+            self.assertIsNone(app.theme_id)
+            picker.cards[other.id].invoke()
+            self.assertEqual(app.theme_id, other.id)
+            self.assertIsNotNone(fade.job)
+            root.update_idletasks()
+            self.assertEqual(fade.duration, .2)
+
+            def tick(at):
+                clock.return_value = at
+                root.after_cancel(fade.job)
+                fade.step()
+
+            if sys.platform == "win32":
+                self.assertEqual({w for w, start in fade.layers.values()}, {root, picker.window})
+                layer = next(iter(fade.layers))
+                with patch.object(layer, "paint", wraps=layer.paint) as paint:
+                    tick(10.100)
+                    self.assertAlmostEqual(paint.call_args.args[0], .75)
+            else:
+                self.assertEqual(root["bg"], before)
+                tick(10.100)
+                self.assertAlmostEqual(desktop_style.ease_out(.5), .68464, places=5)
+                self.assertEqual(root["bg"], blend(before, app.colors.bg, desktop_style.ease_out(.5)))
+                self.assertEqual(picker.window["bg"], root["bg"])
+            editor.toggle_mode()
+            self.assertEqual(app.theme_id, key)
+            root.update_idletasks()
+            tick(10.299)
+            self.assertIsNotNone(fade.job)
+            tick(10.301)
+            self.assertIsNone(fade.job)
+            self.assertFalse(fade.layers)
+            self.assertEqual(root["bg"], app.colors.bg)
+            self.assert_preview(picker.cards[key].master, app.themes[key])
+            editor.select_theme(key)
+            path = self.prefs.with_name("unrelated.json")
+            path.write_text(json.dumps(samples(1)[0]))
+            self.assertIn("Added 1", editor.import_themes([path]))
+            self.assertIsNone(fade.job)
+            editor.remove_theme(key)
+            self.assertIsNotNone(fade.job)
+            self.motion.return_value = False
+            editor.apply_appearance()
+            self.assertIsNone(fade.job)
+            self.assertEqual(root["bg"], app.colors.bg)
+            editor.toggle_mode()
+            self.assertIsNone(fade.job)
+            self.motion.return_value = True
+            editor.reset_mode(None)
+            self.assertIsNotNone(fade.job)
+            self.windows.return_value = replace(self.system, high_contrast=True)
+            editor.apply_appearance()
+            self.assertIsNone(fade.job)
+            self.assertFalse(fade.layers)
+            editor.select_theme(other.id)
+            self.assertIsNone(fade.job)
+            self.windows.return_value = self.system
+            editor.apply_appearance()
+            self.assertIsNone(fade.job)
+            self.assertEqual(app.theme_id, other.id)
+            picker.close()
+            root.withdraw()
+            root.update()
+            editor.reset_mode(None)
+            self.assertIsNone(fade.job)
+
+    def test_manager_export_routes(self):
+        with self.running_editor(seed=False) as editor:
+            editor.open_themes()
+            picker = editor.theme_picker
+            picker.manage.invoke()
+            key = next(iter(picker.toggles))
+            other = partner(editor.appearance.themes, editor.appearance.themes[key])
+            folder = self.prefs.parent / "export"
+            folder.mkdir()
+            for kind, count in (("single", 1), ("pair", 2), ("collection", 26)):
+                target = folder / (kind + ".json")
+                with patch("theme_picker.filedialog.asksaveasfilename", return_value=target):
+                    picker.manager.export(None if kind == "collection" else key, kind)
+                self.assertEqual(len(read_import([target])), count)
+            with patch("theme_picker.filedialog.askdirectory", return_value=folder) as choose:
+                picker.manager.export(key, "split")
+                choose.assert_called_once()
+            files = list(folder.glob("*.json"))
+            self.assertEqual(len(files), 5)
+            for file in files:
+                data = file.read_bytes()
+                self.assertEqual(json.loads(data)["Source"], SOURCE)
+                self.assertEqual(data.count(b'"Source"'), 1)
+            split = [f for f in files if f.stem not in ("single", "pair", "collection")]
+            self.assertEqual({t["id"] for t in read_import(split)}, {key, other.id})
 
     def test_upgrade_previews_persistence_and_replacement(self):
         legacy = samples(3)
@@ -645,10 +766,11 @@ class ThemeTests(unittest.TestCase):
                     row = picker.cards[key].master
                     self.assertEqual([row.itemcget(i, "fill") for i in row.find_withtag("swatch")],
                                      list(theme.swatches))
-                    self.assertEqual(row.itemcget("preview", "fill"), r["navigationBackground"])
+                    self.assert_preview(row, theme)
                     labels = [row.itemcget(i, "text") for i in row.find_all() if row.type(i) == "text"]
                     for label in (theme.description, "Dark" if theme.dark else "Light",
-                                  "Select Module", "Conf Control", "Subtitle Control", "Screenshot Sorter", "Auto Shaders"):
+                                  "Gallery", "Library", "Albums", "Favorites", "Edit album",
+                                  "Album name", "Weekend away", "Save"):
                         self.assertIn(label, labels)
                     for widget in (root, sw.window, sw.full, sw.compact, sw.key_recorder.window,
                                    picker.window, *editor.pages.values()):
