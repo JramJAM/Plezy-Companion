@@ -160,19 +160,24 @@ Choose **Tools → Startup options** to launch Plezy when Companion opens. You c
 
 Choose the **palette** at the top right to open **Color themes**. **System Default** follows your desktop. Each of the 13 included themes has light and dark colors. Desktop high contrast takes priority, and your choice returns when high contrast ends.
 
-1. Click the sun or moon **on a card** to preview its other colors. The sample album shows how fields, buttons and selected items will look. Click the card to apply and save the version you see. Colors fade briefly when desktop animations are available and high contrast is off. The check mark identifies the active version.
+1. Click the sun or moon **on a card** to preview its other colors. The miniature shows all five modules and a fictional preset called Blue Hour. Previewing leaves your current colors unchanged. Click the card to apply and save the version you see. Colors fade briefly when desktop animations are available and high contrast is off. The check mark identifies the active version.
 2. Use **Tab** and **Space** to try a preview with the keyboard. On a card, the arrow keys, **Home** and **End** select and apply themes. Choose **Done** or press **Esc** to close the picker.
 3. The sun or moon **on the toolbar** shows the current mode. Click it to switch between linked versions. With an unpaired theme or System Default, it switches to the opposite standard mode. Right-click or Shift-click it to follow the desktop again.
 
-![Album previews with Apple Dark selected and a light or dark preview button on each card](docs/screenshots/album-themes.png)
+![Windows color picker with Apple Dark selected and five-module previews on each card](docs/screenshots/jam-themes.png)
 
 Open **Add/remove themes** to manage the light and dark versions separately.
 
-- **Add themes…** copies themes from one or more JSON files. Companion skips IDs you already have and leaves the original files alone. Choose **Close** to see the new cards.
+- **Add themes…** copies themes from one or more JSON files. Companion leaves the originals alone and skips duplicates already in your personal collection. Themes can share a name. If a personal theme has the same ID as an installed one, the personal version appears in its place. Choose **Close** to see the new cards.
 - **Export…** saves one version or both linked versions. Save both together in one JSON file or separately in a folder. Adding both files restores the link. You can also right-click a card or press **Shift+F10** for export options. Choose **Export whole collection…** to back up all your colors. Use new filenames to avoid overwriting files.
-- **Remove…** asks for confirmation. Removing the active version restores System Default. Removing only one version leaves the other available on its own.
+- **Remove…** names the file it will change. Check the filename before confirming. Removing a personal version can reveal the installed one again. Removing the active version restores System Default. Removing only one version leaves the other available on its own.
 
-![Your themes showing separate light and dark versions, Add themes, Export, Remove and Export whole collection](docs/screenshots/jam-manager.png)
+![Linux theme manager listing light and dark versions alphabetically with separate export and removal buttons](docs/screenshots/linux-manager.png)
+
+The picker combines two files into one alphabetical list. Companion reads them at startup and each time you open **Color themes**.
+
+- **Installed themes** live in `app/assets/JAM Themes.json` inside the extracted folder. Removing one edits that file for everyone using that copy. Replacing it changes the installed list without reinstalling Companion.
+- **Personal themes** live in `User Themes.json` beside [your Companion settings](#where-to-find-your-settings). Companion creates it on your first successful import. Your themes remain available even if the installed file is empty, damaged or missing.
 
 ## System Requirements
 
@@ -228,7 +233,7 @@ In native Wayland mode, your desktop decides where windows appear and which one 
 2. Close Plezy. Wait for **Presets are saved to Plezy**, then close Companion.
 3. Back up both [settings folders](#where-to-find-your-settings) privately. If your old copy includes `app/modern-color-schemes.json`, save it before removing that folder. The collection is no longer bundled.
 4. Extract the new download into a **fresh folder**. Use the same account on the same computer. On Linux, repeat setup and recreate your shortcuts.
-5. Check your presets, favorites and series choices. The first upgrade to JAM Themes starts with the 13 included pairs. Older imports stay in the old settings data, outside the picker. To use an older theme again, [add its original JSON file](#choose-what-opens-and-how-it-looks). Later upgrades keep your additions, removals and choice. Keep the old folder until you’ve verified the new copy.
+5. Check your presets, favorites and series choices. The new download replaces the installed list, so removed defaults can return. Back up any edits to the installed file first. Your personal file stays separate. Companion ignores older imports in settings and the old combined library (`color-themes-v1.json`). To use an older theme again, [add its original JSON file](#choose-what-opens-and-how-it-looks). Keep the old folder until you’ve verified the new copy.
 
 ## Troubleshooting
 
@@ -265,7 +270,7 @@ Check that Companion detects a playing or paused video. Verify the A/B key or th
 
 ### Where to find your settings
 
-Plezy stores presets in `shared_preferences.json`. Companion keeps local choices and pending edits in `changes.json`. After you add or remove a theme, Companion saves your collection in `color-themes-v1.json` beside `changes.json`. Keep your settings files private.
+Plezy stores presets in `shared_preferences.json`. Companion keeps local choices and pending edits in `changes.json`. Look for `User Themes.json` in the same folder after importing a theme. Keep your settings files private.
 
 | System | Plezy | Companion |
 | --- | --- | --- |
@@ -276,7 +281,9 @@ On Windows, press **Windows+R**, paste the folder path and press **Enter**. On L
 
 ### A theme is missing
 
-To restore a removed built-in theme, use **Add/remove themes → Add themes…** and select `app/assets/JAM Themes.json` from the extracted download. Existing themes stay in place. If Companion reports a damaged collection, close it and back up the file before restoring a good copy.
+Close and reopen **Color themes** after editing a file. If the selected theme is unavailable, Companion uses System Default. With no themes available you can still use the toolbar sun or moon and import personal themes.
+
+To restore the installed list, back up your changes and copy `app/assets/JAM Themes.json` from a freshly extracted download into the same location in your copy. If the folder is read-only, move the whole app to a folder you can write to before removing installed themes. For a damaged personal file, close Companion, back up the damaged file and restore your own good copy of `User Themes.json`.
 
 ### Changes conflict or settings won’t load
 

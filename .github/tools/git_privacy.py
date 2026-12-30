@@ -25,6 +25,7 @@ REVIEWED_CATALOG_UPDATES = frozenset({
 EVENTS = ("pre-commit", "commit-msg", "pre-push")
 # Exact captures approved after visual review. Never allow arbitrary binary images.
 SCREENSHOTS = {
+    "docs/screenshots/linux-manager.png": "d45f24ecb8bf4b71433294565f5b5242e3a8c27a996218db7bdacf70622f8665",
     "docs/screenshots/album-themes.png": "aeb86e590d0b96bbbafbedecaf512d93ceb5973daa3e4eafa371f4fcd813a3ed",
     "docs/screenshots/jam-manager.png": "7d51d38cd4129c33eaf753926afb5ef4da77b26a63886a1eb66c3f7fbd789da2",
     "docs/screenshots/jam-themes.png": "a03a91e75e2c82408a22f25ad051df61750fb870fe3e606cf3baa2c3ef2832c4",
