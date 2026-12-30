@@ -319,7 +319,7 @@ class ThemePicker(PaletteDialog):
     def focus_current(self):
         if self.manager:
             self.manager.window.lift()
-            self.manager.focus_action()
+            self.manager.add.focus_set()
             return
         card = self.cards.get(self.app.theme_id, self.cards[None])
         card.focus_set()
@@ -574,8 +574,6 @@ class ThemePicker(PaletteDialog):
             self.window.tk.call("raise", card.master)
         if app.resources.high_contrast:
             note = "High contrast is active. Your choice will apply when it ends."
-        elif self.editor.store.palette.missing:
-            note = "Restore JAM Themes.json in the app’s assets folder to use color themes."
         elif not app.themes:
             note = "Use Add/remove themes to import a JSON theme or collection."
         elif self.toggles:
@@ -662,10 +660,7 @@ class ThemeManager(PaletteDialog):
         self.fit()
         self.populate(self.editor.store.palette.warning)
         self.show()
-        self.focus_action()
-
-    def focus_action(self):
-        (self.back if self.add.instate(["disabled"]) else self.add).focus_set()
+        self.add.focus_set()
 
     def fit(self):
         left, top, right, bottom = work_area(self.owner)
@@ -696,10 +691,8 @@ class ThemeManager(PaletteDialog):
         self.hide_tip()
         self.pending = None
         self.confirm.pack_forget()
-        missing = self.editor.store.palette.missing
-        state = "disabled" if missing else "normal"
-        self.add.configure(state=state)
-        self.whole.configure(state=state)
+        self.add.configure(state="normal")
+        self.whole.configure(state="normal")
         self.requests.clear()
         self.exports.clear()
         app, c, body = self.app, self.app.colors, self.view.body
@@ -734,11 +727,9 @@ class ThemeManager(PaletteDialog):
             for widget in (request, export):
                 widget.bind("<Delete>", lambda e, k=key: self.request_removal(k))
                 widget.bind("<Shift-F10>", lambda e, k=key: self.export_menu(e.widget, k, e))
-        if missing:
-            message = "Restore JAM Themes.json and reopen Color themes to manage your themes."
         self.feedback(message or ("" if app.themes else "No themes added yet."))
         self.view.schedule()
-        self.focus_action()
+        self.add.focus_set()
 
     def import_files(self):
         paths = filedialog.askopenfilenames(parent=self.window, title="Add themes",
@@ -769,7 +760,7 @@ class ThemeManager(PaletteDialog):
         for button in (self.add, self.whole, *self.requests.values(), *self.exports.values()):
             button.configure(state="normal")
         self.feedback(None)
-        self.focus_action()
+        self.add.focus_set()
 
     def remove_selected(self):
         if self.pending is not None:

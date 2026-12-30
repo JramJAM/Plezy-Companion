@@ -595,14 +595,12 @@ class ThemeTests(unittest.TestCase):
             self.assertIn("Could not", editor.import_themes([BUNDLE]))
             self.assertEqual(store.palette.path.read_bytes(), b"{")
 
-    def test_absent_catalog_suspends_personal_themes_without_touching_files(self):
-        self.user.write_text(json.dumps({"themes": samples(2), "personal": 42}))
-        original = self.user.read_bytes()
-        Store(self.prefs, self.journal, set).set_theme("theme:sample-0")
+    def test_personal_theme_does_not_depend_on_installed_catalog(self):
         self.installed.unlink()
+        path = self.prefs.with_name("personal.json")
+        path.write_text(json.dumps({"themes": samples(2)}))
         with self.running_editor(seed=False) as editor:
             self.assertIsNone(editor.appearance.theme_id)
-            self.assertIsNone(editor.appearance.dark_override)
             self.assertFalse(editor.store.palette.warning)
             editor.open_themes()
             picker = editor.theme_picker
@@ -610,34 +608,43 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(list(picker.cards), [None])
             self.assertTrue(picker.cards[None].master.find_withtag("selected"))
             picker.manage.invoke()
-            self.assertTrue(picker.manager.add.instate(["disabled"]))
+            with patch("theme_picker.filedialog.askopenfilenames", return_value=(path,)):
+                picker.manager.add.invoke()
             picker.manager.close()
+            picker.cards["sample-0"].invoke()
+            self.assertFalse(self.installed.exists())
             picker.close()
-            editor.toggle_mode()
-            self.assertIs(editor.appearance.dark_override, not self.system.dark)
-            editor.reset_mode(None)
-            self.assertFalse(self.installed.exists())
-            self.assertEqual(self.user.read_bytes(), original)
-            self.installed.write_bytes(b'{"themes":[]}')
-            editor.open_themes()
-            self.assertEqual(list(editor.theme_picker.cards), [None, "sample-0", "sample-1"])
-            editor.theme_picker.cards["sample-0"].invoke()
-            editor.theme_picker.close()
-            self.installed.unlink()
-            editor.open_themes()
-            self.assertEqual(list(editor.theme_picker.cards), [None])
-            self.assertIsNone(editor.appearance.theme_id)
-            self.assertEqual(editor.root["bg"], Colors(self.system).bg)
-            self.assertFalse(self.installed.exists())
-            self.assertEqual(self.user.read_bytes(), original)
-        with self.running_editor(seed=False) as editor:
-            self.assertFalse(editor.appearance.themes)
-            self.assertIsNone(editor.appearance.theme_id)
-            self.installed.write_bytes(BUNDLE.read_bytes())
-            editor.open_themes()
-            self.assertEqual(len(editor.appearance.themes), len(self.defaults) + 2)
-            self.assertIn("sample-0", editor.theme_picker.cards)
-            self.assertEqual(self.user.read_bytes(), original)
+
+        personal = self.user.read_bytes()
+        replacement = json.dumps({"themes": [dict(samples(1)[0], id="other")]}).encode()
+        catalog = BUNDLE.read_bytes()
+        cases = [(None, 0), (b'{"themes":[]}', 0), (b"{", 0), (replacement, 1), (catalog, len(self.defaults))]
+
+        def install(raw):
+            if raw is None:
+                self.installed.unlink(missing_ok=True)
+            else:
+                self.installed.write_bytes(raw)
+
+        def check(editor, count):
+            self.assertEqual(len(editor.appearance.themes), count + 2)
+            self.assertEqual(editor.appearance.theme_id, "sample-0")
+            self.assertEqual(editor.store.appearance_choice, "theme:sample-0")
+            self.assertEqual(editor.root["bg"], samples(1)[0]["swatches"]["s1"])
+            self.assertEqual(self.user.read_bytes(), personal)
+
+        for index, (raw, count) in enumerate(cases):
+            install(raw)
+            with self.subTest(index=index), self.running_editor(seed=False) as editor:
+                check(editor, count)
+                following, expected = cases[(index + 1) % len(cases)]
+                install(following)
+                editor.open_themes()
+                editor.root.update()
+                check(editor, expected)
+                self.assertTrue(editor.theme_picker.cards["sample-0"].master.find_withtag("selected"))
+                self.assertFalse(editor.appearance.fade.job)
+                self.assertEqual(self.installed.read_bytes() if self.installed.exists() else None, following)
 
     def test_reopen_picker_reloads_both_files_and_active_colors(self):
         items = samples(3)

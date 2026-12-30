@@ -110,17 +110,14 @@ class ThemeFiles(unittest.TestCase):
     def test_independent_failures_and_stale_edits(self):
         first, second = samples(2)
         library = PaletteLibrary(self.journal)
-        self.assertTrue(library.missing)
         self.assertFalse(library.warning)
         self.write(self.input, [second])
-        with self.assertRaisesRegex(ValueError, "Restore JAM"):
-            library.add([self.input])
+        library.add([self.input])
         self.assertFalse(self.defaults.exists())
-        self.assertFalse(self.personal.exists())
+        self.saved(self.personal, 1)
         self.defaults.write_bytes(b"{")
         library.reload()
         self.assertIn("Cannot read JAM", library.warning)
-        library.add([self.input])
         self.assertEqual(list(library.themes), [second["id"]])
         library.remove(second["id"])
         self.assertEqual(self.defaults.read_bytes(), b"{")
@@ -142,11 +139,12 @@ class ThemeFiles(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "changed"):
             stale.add([self.input])
         self.assertEqual(self.defaults.read_bytes(), original)
-        personal = self.personal.read_bytes()
         self.defaults.unlink()
-        with self.assertRaisesRegex(OSError, "changed"):
-            library.remove(second["id"])
-        self.assertEqual(self.personal.read_bytes(), personal)
+        library.remove(second["id"])
+        self.saved(self.personal, 0)
+        library.add([self.input])
+        self.assertFalse(self.defaults.exists())
+        personal = self.personal.read_bytes()
         replacement = self.write(self.defaults, [dict(first, name="Replacement")])
         with self.assertRaisesRegex(OSError, "changed"):
             library.remove(first["id"])

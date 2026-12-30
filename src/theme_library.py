@@ -320,20 +320,11 @@ class PaletteLibrary:
     def reload(self):
         self.defaults = _Collection(BUNDLE)
         self.notice = None
-        # Removing the installed file turns the catalog off. A present,
-        # empty collection still enables personal themes.
-        self.missing = self.defaults.original is None and not self.defaults.error
-        if self.missing:
-            self.personal = None
-            self.themes, self.owners, self.records = {}, {}, []
-            return
         self.personal = _Collection(self.path)
         self._merge()
 
     @property
     def warning(self):
-        if self.missing:
-            return ""
         return " ".join(filter(None, (self.defaults.error, self.personal.error, self.notice)))
 
     def _merge(self):
@@ -351,7 +342,6 @@ class PaletteLibrary:
         return self.owners[theme_id.casefold()]
 
     def add(self, paths):
-        _check(not self.missing, "Restore JAM Themes.json and reopen Color themes before importing.")
         if self.personal.error:
             raise OSError(self.personal.error)
         incoming = read_import(paths)
@@ -372,7 +362,6 @@ class PaletteLibrary:
         skipped = len(incoming) - count
         if not count:
             return f"Skipped {skipped}. All themes are already in your library."
-        self.defaults.check_current()
         self.personal.save(personal + additions)
         self._merge()
         notice = "Added 1 theme." if count == 1 else f"Added {count} themes."
@@ -383,14 +372,13 @@ class PaletteLibrary:
     def remove(self, theme_id):
         _check(theme_id in self.themes, "Choose a theme in your library.")
         collection = self.owner(theme_id)
-        sibling = self.personal if collection is self.defaults else self.defaults
-        sibling.check_current()
+        if collection is self.defaults:
+            self.personal.check_current()
         items = collection.document["themes"]
         collection.save([item for item in items if item["id"] != theme_id])
         self._merge()
 
     def export(self, path, theme_id=None, kind="collection"):
-        _check(not self.missing, "Restore JAM Themes.json and reopen Color themes before exporting.")
         target = Path(path)
         _check(kind in ("single", "collection", "pair", "split"), "Choose an export format.")
         doc = {**self.defaults.document, **self.personal.document, "themes": self.records}

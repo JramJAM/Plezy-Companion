@@ -93,9 +93,8 @@ class Editor:
         self.row = None
         self.original_name = ""
         self.original_text = ""
-        choice = SYSTEM if store.palette.missing else store.appearance_choice
-        self.appearance = root.appearance = Appearance(root, choice, store.palette.themes)
-        if choice.startswith("theme:") and self.appearance.theme_id is None:
+        self.appearance = root.appearance = Appearance(root, store.appearance_choice, store.palette.themes)
+        if store.appearance_choice.startswith("theme:") and self.appearance.theme_id is None:
             self.missing_theme()
         self.theme_picker = None
         self.appearance_job = None
@@ -147,8 +146,6 @@ class Editor:
 
     def missing_theme(self):
         library = self.store.palette
-        if library.missing:
-            return
         library.notice = "The selected color theme is unavailable. Using System Default."
         # Keep the preference if a temporarily unreadable file could explain the loss.
         if not (library.defaults.error or library.personal.error):
@@ -169,11 +166,7 @@ class Editor:
 
     def open_themes(self):
         self.mode_hint.place_forget()
-        library = self.store.palette
-        was_missing = library.missing
-        library.reload()
-        if library.missing and not was_missing:
-            self.appearance.dark_override = None
+        self.store.palette.reload()
         self.refresh_palette()
         if self.theme_picker:
             manager = self.theme_picker.manager
@@ -206,8 +199,6 @@ class Editor:
         self.apply_appearance(selection_changed=True, animate=changed)
 
     def import_themes(self, paths):
-        if self.store.palette.missing:
-            return "Restore JAM Themes.json and reopen Color themes before importing."
         try:
             # An unavailable selection must never reactivate on a later import.
             if self.appearance.theme_id is None and self.store.appearance_choice.startswith("theme:"):
