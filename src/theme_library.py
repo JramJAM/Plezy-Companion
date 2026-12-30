@@ -4,6 +4,7 @@
 """Read individual themes and collections and resolve their colors for the editor."""
 from dataclasses import dataclass
 from decimal import Decimal
+import errno
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ SYSTEM = "system-default"
 SOURCE = "https://github.com/JramJAM"
 ROOT = Path(__file__).resolve().parent
 BUNDLE = (ROOT.parent if ROOT.name == "src" else ROOT) / "assets" / "JAM Themes.json"
+USER_THEMES = "User Themes.json"
 SWATCHES = ("s1", "s2", "s3", "s4", "s5")
 LEGACY = ("hover", "pressed", "selected", "focus", "disabled")
 MAX_BYTES = 16 * 1024 * 1024
@@ -223,8 +225,13 @@ def _publish(files, expected=None):
                 os.fsync(temporary.fileno())
         for target, temp in staged.items():
             if expected is not None:
-                if _read(target) != expected or not target.stat().st_mode & 0o222:
-                    raise OSError("Your color themes changed or are read-only. Reopen Companion before editing.")
+                mode = target.stat().st_mode
+                if not mode & 0o222:
+                    raise PermissionError(f"{target.name} is read-only.")
+                if os.name != "nt":
+                    temp.chmod(mode & 0o777)
+                if _read(target) != expected:
+                    raise OSError(f"{target.name} changed. Close and reopen Color themes before editing.")
                 os.replace(temp, target)
             elif os.name == "nt":
                 os.rename(temp, target)
@@ -253,72 +260,121 @@ def export_name(theme, kind):
         return "theme.json"
 
 
+class _Collection:
+    """One independent, validated snapshot. A failed read never becomes a writable empty file."""
+
+    def __init__(self, path):
+        self.path = path
+        self.original = None
+        self.document = {"themes": []}
+        self.error = None
+        try:
+            self.original = _read(path)
+            self.document = decode(self.original)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            self.error = f"Cannot read {path.name}. Repair the file and reopen Color themes."
+
+    def check_current(self):
+        # A new personal override can change which file owns a visible ID.
+        # Don't act on the old ownership even if the target itself is unchanged.
+        if self.error:
+            # A damaged sibling must not prevent edits to the healthy file.
+            if not self.path.exists():
+                raise OSError(f"{self.path.name} changed. Close and reopen Color themes before editing.")
+            return
+        try:
+            raw = _read(self.path)
+        except FileNotFoundError:
+            raw = None
+        if raw != self.original:
+            raise OSError(f"{self.path.name} changed. Close and reopen Color themes before editing.")
+
+    def save(self, items):
+        if self.error:
+            raise OSError(self.error)
+        document = {**self.document, "themes": items}
+        raw = serialize(document)
+        try:
+            if self.original is None:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+            _publish({self.path: raw}, self.original)
+        except (FileNotFoundError, FileExistsError) as error:
+            raise OSError(f"{self.path.name} changed. Close and reopen Color themes before editing.") from error
+        except OSError as error:
+            if not isinstance(error, PermissionError) and error.errno != errno.EROFS:
+                raise
+            raise OSError(f"{self.path.name} or its folder is read-only. "
+                          "Allow writing there and reopen Color themes.") from error
+        self.document, self.original = document, raw
+
+
 class PaletteLibrary:
-    """The v1 file is independent of the old custom_themes journal field, which stays untouched."""
+    """Present two files as one list while keeping every edit in its owning file."""
 
     def __init__(self, journal):
-        self.path = journal.with_name("color-themes-v1.json")
-        self.warning = self.unavailable = self.original = None
-        self.document = {"themes": []}
-        try:
-            try:
-                self.original = _read(self.path)
-            except FileNotFoundError:
-                pass
-            if self.original is not None:
-                self.document = decode(self.original)
-        except (OSError, ValueError):
-            self.unavailable = self.warning = "Cannot read color-themes-v1.json. Repair it and restart Companion."
-        else:
-            try:
-                self._defaults()
-            except (OSError, ValueError):
-                self.warning = "Cannot load JAM Themes.json. Check the app’s assets folder."
-        self.themes = load_themes(self.document["themes"])
+        self.path = journal.with_name(USER_THEMES)
+        self.reload()
 
-    def _defaults(self):
-        bundled = decode(_read(BUNDLE))["themes"]
-        items = self.document["themes"]
-        offered = self.document.get("jamDefaultThemes", [])
-        if not isinstance(offered, list):
-            offered = []
-        seen = {key.casefold() for key in offered if isinstance(key, str)}
-        installed = {item["id"].casefold() for item in items}
-        for item in bundled:
-            key = item["id"].casefold()
-            if key not in seen:
-                if key not in installed:
-                    items.append(item)
-                offered.append(item["id"])
-                seen.add(key)
-        self.document["jamDefaultThemes"] = offered
+    def reload(self):
+        self.defaults = _Collection(BUNDLE)
+        self.notice = None
+        # Removing the installed file turns the catalog off. A present,
+        # empty collection still enables personal themes.
+        self.missing = self.defaults.original is None and not self.defaults.error
+        if self.missing:
+            self.personal = None
+            self.themes, self.owners, self.records = {}, {}, []
+            return
+        self.personal = _Collection(self.path)
+        self._merge()
 
-    def _save(self, items):
-        if self.unavailable:
-            raise OSError(self.unavailable)
-        document = {**self.document, "themes": items}
-        themes = load_themes(items, strict=True)
-        raw = serialize(document)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        _publish({self.path: raw}, self.original)
-        self.document, self.original, self.themes = document, raw, themes
+    @property
+    def warning(self):
+        if self.missing:
+            return ""
+        return " ".join(filter(None, (self.defaults.error, self.personal.error, self.notice)))
+
+    def _merge(self):
+        records = {}
+        self.owners = {}
+        for collection in (self.defaults, self.personal):
+            for item in collection.document["themes"]:
+                key = item["id"].casefold()
+                records[key] = item
+                self.owners[key] = collection
+        self.records = list(records.values())
+        self.themes = load_themes(self.records, strict=True)
+
+    def owner(self, theme_id):
+        return self.owners[theme_id.casefold()]
 
     def add(self, paths):
+        _check(not self.missing, "Restore JAM Themes.json and reopen Color themes before importing.")
+        if self.personal.error:
+            raise OSError(self.personal.error)
         incoming = read_import(paths)
         if not incoming:
             return "This collection has no themes."
-        known = {key.casefold() for key in self.themes}
+        personal = self.personal.document["themes"]
+        known = {item["id"].casefold() for item in personal}
+        defaults = {item["id"].casefold(): item for item in self.defaults.document["themes"]}
         additions = []
         for item in incoming:
             key = item["id"].casefold()
-            if key not in known:
+            # A distinct personal version can override a default. Importing
+            # an unchanged catalog must not copy it into the personal file.
+            if key not in known and item != defaults.get(key):
                 known.add(key)
                 additions.append(item)
         count = len(additions)
         skipped = len(incoming) - count
         if not count:
-            return f"Skipped {skipped}. All theme IDs are already in your library."
-        self._save(self.document["themes"] + additions)
+            return f"Skipped {skipped}. All themes are already in your library."
+        self.defaults.check_current()
+        self.personal.save(personal + additions)
+        self._merge()
         notice = "Added 1 theme." if count == 1 else f"Added {count} themes."
         if skipped:
             notice += f" Skipped {skipped} existing " + ("ID." if skipped == 1 else "IDs.")
@@ -326,12 +382,18 @@ class PaletteLibrary:
 
     def remove(self, theme_id):
         _check(theme_id in self.themes, "Choose a theme in your library.")
-        self._save([item for item in self.document["themes"] if item["id"] != theme_id])
+        collection = self.owner(theme_id)
+        sibling = self.personal if collection is self.defaults else self.defaults
+        sibling.check_current()
+        items = collection.document["themes"]
+        collection.save([item for item in items if item["id"] != theme_id])
+        self._merge()
 
     def export(self, path, theme_id=None, kind="collection"):
+        _check(not self.missing, "Restore JAM Themes.json and reopen Color themes before exporting.")
         target = Path(path)
         _check(kind in ("single", "collection", "pair", "split"), "Choose an export format.")
-        doc = {k: v for k, v in self.document.items() if k != "jamDefaultThemes"}
+        doc = {**self.defaults.document, **self.personal.document, "themes": self.records}
         if kind == "collection":
             files = {target: serialize(doc)}
         else:
@@ -339,14 +401,17 @@ class PaletteLibrary:
             _check(theme, "Choose a theme to export.")
             other = partner(self.themes, theme)
             _check(kind == "single" or other, "Choose a linked light and dark theme.")
-            records = {item["id"]: item for item in doc["themes"]}
+            records = {item["id"]: item for item in self.records}
             variants = [theme] if kind == "single" else sorted((theme, other), key=lambda t: t.dark)
+            if kind == "single" or self.owner(theme.id) is self.owner(other.id):
+                doc = self.owner(theme.id).document
             if kind == "split":
                 shared = theme.name.casefold() == other.name.casefold()
                 files = {}
                 for variant in variants:
                     stem = variant.name + (" " + variant.mode if shared else "")
-                    files[target / _filename(stem)] = serialize({**doc, "themes": [records[variant.id]]})
+                    source = self.owner(variant.id).document
+                    files[target / _filename(stem)] = serialize({**source, "themes": [records[variant.id]]})
             else:
                 files = {target: serialize({**doc, "themes": [records[t.id] for t in variants]})}
         for file in files:

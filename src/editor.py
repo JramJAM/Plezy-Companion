@@ -93,9 +93,10 @@ class Editor:
         self.row = None
         self.original_name = ""
         self.original_text = ""
-        self.appearance = root.appearance = Appearance(root, store.appearance_choice, store.palette.themes)
-        if store.appearance_choice.startswith("theme:") and self.appearance.theme_id is None and not store.palette.warning:
-            store.palette.warning = "The selected color theme is unavailable. Using System Default."
+        choice = SYSTEM if store.palette.missing else store.appearance_choice
+        self.appearance = root.appearance = Appearance(root, choice, store.palette.themes)
+        if choice.startswith("theme:") and self.appearance.theme_id is None:
+            self.missing_theme()
         self.theme_picker = None
         self.appearance_job = None
         self.build()
@@ -144,9 +145,42 @@ class Editor:
         if changed and animate:
             self.appearance.fade.play(self.paint_transition)
 
+    def missing_theme(self):
+        library = self.store.palette
+        if library.missing:
+            return
+        library.notice = "The selected color theme is unavailable. Using System Default."
+        # Keep the preference if a temporarily unreadable file could explain the loss.
+        if not (library.defaults.error or library.personal.error):
+            try:
+                self.store.set_theme(SYSTEM)
+            except OSError:
+                library.notice += " Could not save System Default."
+
+    def refresh_palette(self):
+        app = self.appearance
+        previous = app.themes.get(app.theme_id)
+        app.themes = self.store.palette.themes
+        if previous:
+            app.theme_id = next((key for key in app.themes if key.casefold() == previous.id.casefold()), None)
+            if app.theme_id is None:
+                self.missing_theme()
+        self.apply_appearance(selection_changed=True, animate=previous != app.themes.get(app.theme_id))
+
     def open_themes(self):
         self.mode_hint.place_forget()
+        library = self.store.palette
+        was_missing = library.missing
+        library.reload()
+        if library.missing and not was_missing:
+            self.appearance.dark_override = None
+        self.refresh_palette()
         if self.theme_picker:
+            manager = self.theme_picker.manager
+            if manager:
+                if manager.pending is not None:
+                    manager.cancel_removal()
+                manager.populate(self.store.palette.warning)
             self.theme_picker.window.lift()
             self.theme_picker.focus_current()
         else:
@@ -165,24 +199,24 @@ class Editor:
                 owner = self.theme_picker.window if self.theme_picker else self.root
                 messagebox.showerror("Could not save theme", str(error), parent=owner)
                 return
-        if not self.store.palette.unavailable:
-            self.store.palette.warning = None
+        self.store.palette.notice = None
         changed = (theme_id, manual) != (self.appearance.theme_id, self.appearance.dark_override)
         self.appearance.theme_id = theme_id
         self.appearance.dark_override = manual
         self.apply_appearance(selection_changed=True, animate=changed)
 
     def import_themes(self, paths):
+        if self.store.palette.missing:
+            return "Restore JAM Themes.json and reopen Color themes before importing."
         try:
             # An unavailable selection must never reactivate on a later import.
             if self.appearance.theme_id is None and self.store.appearance_choice.startswith("theme:"):
                 self.store.set_theme(SYSTEM)
-                self.store.palette.warning = self.store.palette.unavailable
+                self.store.palette.notice = None
             notice = self.store.palette.add(paths)
         except (ValueError, OSError) as error:
             return f"Could not add themes. {error}"
-        self.appearance.themes = self.store.palette.themes
-        self.apply_appearance(selection_changed=True)
+        self.refresh_palette()
         return notice
 
     def remove_theme(self, theme_id):
@@ -198,7 +232,7 @@ class Editor:
             try:
                 self.store.set_theme(SYSTEM)
             except OSError:
-                self.store.palette.warning = "Theme removed. Could not save System Default."
+                self.store.palette.notice = "Theme removed. Could not save System Default."
         self.apply_appearance(selection_changed=True, animate=active)
         return "Theme removed. System Default selected." if active else "Theme removed."
 

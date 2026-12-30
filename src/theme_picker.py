@@ -319,7 +319,7 @@ class ThemePicker(PaletteDialog):
     def focus_current(self):
         if self.manager:
             self.manager.window.lift()
-            self.manager.add.focus_set()
+            self.manager.focus_action()
             return
         card = self.cards.get(self.app.theme_id, self.cards[None])
         card.focus_set()
@@ -574,6 +574,8 @@ class ThemePicker(PaletteDialog):
             self.window.tk.call("raise", card.master)
         if app.resources.high_contrast:
             note = "High contrast is active. Your choice will apply when it ends."
+        elif self.editor.store.palette.missing:
+            note = "Restore JAM Themes.json in the app’s assets folder to use color themes."
         elif not app.themes:
             note = "Use Add/remove themes to import a JSON theme or collection."
         elif self.toggles:
@@ -608,7 +610,7 @@ class ThemePicker(PaletteDialog):
 
 
 class ThemeManager(PaletteDialog):
-    """Work on individual variants in collection order, independently of previews."""
+    """Work on individual variants in alphabetical order, independently of previews."""
 
     def __init__(self, picker):
         self.picker = picker
@@ -620,8 +622,8 @@ class ThemeManager(PaletteDialog):
         outer = app.make(tk.Frame, window, bg=app.colors.bg)
         outer.pack(fill="both", expand=True, padx=18, pady=14)
         label(outer, "Your themes", size=16, bold=True).pack(fill="x")
-        hint = label(outer, "Add a JSON theme or collection. Companion skips existing IDs and leaves "
-                            "the original file unchanged.", color=app.colors.muted)
+        hint = label(outer, "Imports go to User Themes.json. A personal theme with the same ID "
+                            "takes priority over an installed theme.", color=app.colors.muted)
         hint.configure(justify="left")
         hint.pack(fill="x", pady=(2, 10))
         actions = app.make(tk.Frame, outer, bg=app.colors.bg)
@@ -660,7 +662,10 @@ class ThemeManager(PaletteDialog):
         self.fit()
         self.populate(self.editor.store.palette.warning)
         self.show()
-        self.add.focus_set()
+        self.focus_action()
+
+    def focus_action(self):
+        (self.back if self.add.instate(["disabled"]) else self.add).focus_set()
 
     def fit(self):
         left, top, right, bottom = work_area(self.owner)
@@ -691,14 +696,18 @@ class ThemeManager(PaletteDialog):
         self.hide_tip()
         self.pending = None
         self.confirm.pack_forget()
-        self.add.configure(state="normal")
-        self.whole.configure(state="normal")
+        missing = self.editor.store.palette.missing
+        state = "disabled" if missing else "normal"
+        self.add.configure(state=state)
+        self.whole.configure(state=state)
         self.requests.clear()
         self.exports.clear()
         app, c, body = self.app, self.app.colors, self.view.body
         for row in body.winfo_children():
             row.destroy()
-        for key, theme in app.themes.items():
+        ordered = sorted(app.themes.values(), key=lambda t: locale.strxfrm(t.name.replace("\x00", " ").casefold()))
+        for theme in ordered:
+            key = theme.id
             row = app.make(tk.Frame, body, bg=c.panel, highlightthickness=1, highlightbackground=c.border)
             row.pack(fill="x", pady=3, padx=(0, 4))
             request = ttk.Button(row, text="Remove…", command=lambda k=key: self.request_removal(k))
@@ -725,9 +734,11 @@ class ThemeManager(PaletteDialog):
             for widget in (request, export):
                 widget.bind("<Delete>", lambda e, k=key: self.request_removal(k))
                 widget.bind("<Shift-F10>", lambda e, k=key: self.export_menu(e.widget, k, e))
+        if missing:
+            message = "Restore JAM Themes.json and reopen Color themes to manage your themes."
         self.feedback(message or ("" if app.themes else "No themes added yet."))
         self.view.schedule()
-        self.add.focus_set()
+        self.focus_action()
 
     def import_files(self):
         paths = filedialog.askopenfilenames(parent=self.window, title="Add themes",
@@ -740,7 +751,8 @@ class ThemeManager(PaletteDialog):
     def request_removal(self, key):
         theme = self.app.themes[key]
         self.pending = key
-        message = f"Remove “{short_text(theme.name, 60)}” ({theme.mode}) from your color themes?"
+        filename = self.editor.store.palette.owner(key).path.name
+        message = f"Remove “{short_text(theme.name, 60)}” ({theme.mode}) from {filename}?"
         if key == self.app.theme_id:
             message += " This will restore System Default."
         self.prompt.configure(text=message)
@@ -757,7 +769,7 @@ class ThemeManager(PaletteDialog):
         for button in (self.add, self.whole, *self.requests.values(), *self.exports.values()):
             button.configure(state="normal")
         self.feedback(None)
-        self.add.focus_set()
+        self.focus_action()
 
     def remove_selected(self):
         if self.pending is not None:

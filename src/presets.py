@@ -13,7 +13,7 @@ from auto_shaders import DEFAULTS as SHADER_DEFAULTS, expanded_rules
 from settings_validation import (
     LAUNCH_FLAGS, InvalidSetting, checked_json, valid_video_key, validate_document, validate_local,
 )
-from theme_library import PaletteLibrary, SYSTEM
+from theme_library import PaletteLibrary, SYSTEM, USER_THEMES
 
 
 ACTIVE = "mpv_config_text"
@@ -190,7 +190,7 @@ class Conflict(ValueError):
 class Store:
     def __init__(self, preferences, journal, is_running):
         self.backup = journal.with_name("previous-mpv-settings.json")
-        paths = (preferences, journal, self.backup, journal.with_name("color-themes-v1.json"))
+        paths = (preferences, journal, self.backup, journal.with_name(USER_THEMES))
         if len({path.resolve() for path in paths}) != len(paths):
             raise ValueError("Plezy preferences, companion settings, themes and the MPV backup need separate files.")
         self.preferences = preferences

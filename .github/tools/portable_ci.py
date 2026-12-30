@@ -30,14 +30,31 @@ original = editor.Editor
 def start(root, *args, **kwargs):
     window = original(root, *args, **kwargs)
     library = window.store.palette
-    if len(library.themes) != 26 or library.warning:
-        raise ValueError("Expected all bundled color themes")
+    from theme_library import BUNDLE, decode, partner
+    asset = Path("app/assets/JAM Themes.json").resolve()
+    expected = decode(asset.read_bytes())["themes"]
+    if BUNDLE != asset or list(library.themes) != [item["id"] for item in expected] or library.warning:
+        raise ValueError("Expected the installed catalog")
+    if library.path.exists():
+        raise ValueError("Opening Companion should not create a personal collection")
     root.deiconify()
     root.update_idletasks()
     window.open_themes()
     picker = window.theme_picker
-    if len(picker.toggles) != 13 or len(picker.cards) != 14:
-        raise ValueError("Expected thirteen pairs and System Default")
+    paired = sum(bool(partner(library.themes, theme)) for theme in library.themes.values()) // 2
+    if len(picker.toggles) != paired or len(picker.cards) != len(expected) - paired + 1:
+        raise ValueError("Expected the installed themes and System Default")
+    if expected:
+        catalog_bytes = asset.read_bytes()
+        window.remove_theme(expected[0]["id"])
+        if len(decode(asset.read_bytes())["themes"]) != len(expected) - 1 or library.path.exists():
+            raise ValueError("Removal should edit only the extracted installation")
+        asset.write_bytes(catalog_bytes)
+        picker.close()
+        window.open_themes()
+        picker = window.theme_picker
+        if len(library.themes) != len(expected):
+            raise ValueError("Replacing the installed catalog did not restore its themes")
     picker.close()
     root.after(500, window.close)
     return window
