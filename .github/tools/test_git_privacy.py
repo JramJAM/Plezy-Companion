@@ -23,6 +23,30 @@ import git_privacy
 GUARD = Path(__file__).resolve().with_name("git_privacy.py")
 
 
+class PushRangeTests(unittest.TestCase):
+    def test_only_new_tags_use_verified_public_release_as_baseline(self):
+        zero = "0" * 40
+        for ref, remote, published in (("refs/tags/new", zero, True),
+                                       ("refs/heads/new", zero, False),
+                                       ("refs/tags/old", "abc", False)):
+            replies = [b"base", b"commit", b"tip"]
+            if published:
+                replies.append(b"release")
+            replies.extend([b"newcommit", b"message"])
+            with self.subTest(ref=ref), patch.object(sys, "stdin", [f"local tip {ref} {remote}"]), \
+                    patch.object(git_privacy, "git", side_effect=replies) as read, \
+                    patch.object(git_privacy, "check_text"), \
+                    patch.object(git_privacy, "check_changes") as scan:
+                git_privacy.check_push(None)
+                expected = ["^base"]
+                if published:
+                    expected.append("^release")
+                if remote != zero:
+                    expected.append("^" + remote)
+                self.assertEqual(read.call_args_list[-2].args, ("rev-list", "tip", *expected))
+                scan.assert_called_once_with(None, "newcommit")
+
+
 class CatalogMoveTests(unittest.TestCase):
     def test_only_exact_reviewed_catalog_can_retain_existing_labels(self):
         path = "assets/modern-color-schemes.json"

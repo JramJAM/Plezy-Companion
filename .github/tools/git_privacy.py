@@ -14,6 +14,9 @@ import sys
 
 # The last reviewed shared commit. New branches can include this history.
 REVIEWED = "d5e8c749d62953dca068f495b2ce2e3a1f9b36a6"
+# Immutable public release 20261228. New tags have no remote tip, so
+# scan every subsequent change without replaying retired public assets.
+PUBLISHED_RELEASE = "1bba6337874f7085345a291e4772cd2bc5068ec2"
 THEMES_PATH = "assets/JAM Themes.json"
 THEMES_SHA256 = "df238752347d2ee49eba945cb3367971075f4983d7bc2478371c96f78cb1cc0f"
 CATALOG_PATH = "assets/modern-color-schemes.json"
@@ -317,6 +320,10 @@ def check_push(values):
             oid = tag.splitlines()[0].split()[1]
         tip = git("rev-parse", "--verify", oid + "^{commit}").decode().strip()
         exclusions = ["^" + rev for rev in (reviewed, remote) if rev.strip("0")]
+        if ref.startswith("refs/tags/") and not remote.strip("0"):
+            published = git("rev-list", "--ignore-missing", "--no-walk", PUBLISHED_RELEASE).decode().strip()
+            if published:
+                exclusions.append("^" + published)
         for commit in git("rev-list", tip, *exclusions).decode().splitlines():
             check_text(git("cat-file", "commit", commit).decode(), values)
             check_changes(values, commit)
