@@ -14,11 +14,9 @@ import sys
 
 # The last reviewed shared commit. New branches can include this history.
 REVIEWED = "d5e8c749d62953dca068f495b2ce2e3a1f9b36a6"
-# Immutable public release 20261228. New tags have no remote tip, so
-# scan every subsequent change without replaying retired public assets.
-PUBLISHED_RELEASE = "1bba6337874f7085345a291e4772cd2bc5068ec2"
 THEMES_PATH = "assets/JAM Themes.json"
 THEMES_SHA256 = "df238752347d2ee49eba945cb3367971075f4983d7bc2478371c96f78cb1cc0f"
+CATALOG_MOVE_COMMIT = "0115f06de5222fc14a7881040eb8ba92029d45eb"
 CATALOG_PATH = "assets/modern-color-schemes.json"
 # Only add a digest after independent review of a public catalog with a label collision.
 # Keep older approvals for history checks. Never import the test fixture as approval.
@@ -253,6 +251,16 @@ def blob(oid):
     return raw.decode("utf-8-sig")
 
 
+def historical_catalog_add(commit, header, path):
+    # Only the original move predates the ignore rule. Never exempt the
+    # index, a later re-add, or a different path, mode or blob.
+    if commit != CATALOG_MOVE_COMMIT or path != CATALOG_PATH.encode():
+        return False
+    before, mode, old, new, status = header.decode().split()
+    return (before == ":000000" and mode == "100644" and old == "0" * 40
+            and status == "A" and reviewed_catalog_move(CATALOG_PATH, new))
+
+
 def check_changes(values, commit=None):
     command = (["diff-tree", "--root", "-r", "-m", "--no-commit-id", commit]
                if commit else ["diff", "--cached"])
@@ -265,8 +273,11 @@ def check_changes(values, commit=None):
     ignored = subprocess.run(["git", "--no-replace-objects", "check-ignore", "--no-index", "-z", "--stdin"],
                              input=b"\0".join(fields[1::2]) + b"\0", capture_output=True)
     if ignored.returncode == 0:
-        raise SystemExit("Git blocked a file covered by local ignore rules.")
-    if ignored.returncode != 1:
+        if (ignored.stdout != CATALOG_PATH.encode() + b"\0"
+                or not any(historical_catalog_add(commit, header, path)
+                           for header, path in zip(fields[::2], fields[1::2]))):
+            raise SystemExit("Git blocked a file covered by local ignore rules.")
+    elif ignored.returncode != 1:
         raise SystemExit("Git could not check ignored paths.")
     fields = iter(fields)
     for header in fields:
@@ -320,10 +331,6 @@ def check_push(values):
             oid = tag.splitlines()[0].split()[1]
         tip = git("rev-parse", "--verify", oid + "^{commit}").decode().strip()
         exclusions = ["^" + rev for rev in (reviewed, remote) if rev.strip("0")]
-        if ref.startswith("refs/tags/") and not remote.strip("0"):
-            published = git("rev-list", "--ignore-missing", "--no-walk", PUBLISHED_RELEASE).decode().strip()
-            if published:
-                exclusions.append("^" + published)
         for commit in git("rev-list", tip, *exclusions).decode().splitlines():
             check_text(git("cat-file", "commit", commit).decode(), values)
             check_changes(values, commit)

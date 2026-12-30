@@ -23,31 +23,38 @@ import git_privacy
 GUARD = Path(__file__).resolve().with_name("git_privacy.py")
 
 
-class PushRangeTests(unittest.TestCase):
-    def test_only_new_tags_use_verified_public_release_as_baseline(self):
-        zero = "0" * 40
-        for ref, remote, published in (("refs/tags/new", zero, True),
-                                       ("refs/heads/new", zero, False),
-                                       ("refs/tags/old", "abc", False)):
-            replies = [b"base", b"commit", b"tip"]
-            if published:
-                replies.append(b"release")
-            replies.extend([b"newcommit", b"message"])
-            with self.subTest(ref=ref), patch.object(sys, "stdin", [f"local tip {ref} {remote}"]), \
-                    patch.object(git_privacy, "git", side_effect=replies) as read, \
-                    patch.object(git_privacy, "check_text"), \
-                    patch.object(git_privacy, "check_changes") as scan:
-                git_privacy.check_push(None)
-                expected = ["^base"]
-                if published:
-                    expected.append("^release")
-                if remote != zero:
-                    expected.append("^" + remote)
-                self.assertEqual(read.call_args_list[-2].args, ("rev-list", "tip", *expected))
-                scan.assert_called_once_with(None, "newcommit")
-
-
 class CatalogMoveTests(unittest.TestCase):
+    def test_new_tag_scans_every_commit_since_original_review(self):
+        replies = [b"base", b"commit", b"tip", b"recent\nold", b"message", b"message"]
+        with patch.object(sys, "stdin", ["local tip refs/tags/test " + "0" * 40]), \
+                patch.object(git_privacy, "git", side_effect=replies) as read, \
+                patch.object(git_privacy, "check_text"), \
+                patch.object(git_privacy, "check_changes") as scan:
+            git_privacy.check_push(None)
+            self.assertEqual(read.call_args_list[3].args, ("rev-list", "tip", "^base"))
+            self.assertEqual([call.args[1] for call in scan.call_args_list], ["recent", "old"])
+
+    def test_only_original_catalog_move_passes_ignore_check_and_still_scans_content(self):
+        path = git_privacy.CATALOG_PATH.encode()
+        move = git_privacy.CATALOG_MOVE_COMMIT
+        oid = b"58e2f24991ef2fe04b4378e2145b2fc97f6d1c53"
+        header = b":000000 100644 " + b"0" * 40 + b" " + oid + b" A"
+        for commit, entry, name, extra, expected in (
+                (move, header, path, b"", "content check"),
+                (None, header, path, b"", "ignore rules"),
+                ("1" * 40, header, path, b"", "ignore rules"),
+                (move, header.replace(oid, b"1" * 40), path, b"", "ignore rules"),
+                (move, header, b"other.json", b"", "ignore rules"),
+                (move, header, path, b"other.json\0", "ignore rules")):
+            raw = entry + b"\0" + name + b"\0"
+            result = subprocess.CompletedProcess([], 0, name + b"\0" + extra)
+            with self.subTest(commit=commit, entry=entry, name=name, extra=extra), \
+                    patch.object(git_privacy, "git", side_effect=[raw, b"same", b"same"]), \
+                    patch.object(subprocess, "run", return_value=result), \
+                    patch.object(git_privacy, "blob", side_effect=SystemExit("content check")):
+                with self.assertRaisesRegex(SystemExit, expected):
+                    git_privacy.check_changes(None, commit)
+
     def test_only_exact_reviewed_catalog_can_retain_existing_labels(self):
         path = "assets/modern-color-schemes.json"
         oid = "58e2f24991ef2fe04b4378e2145b2fc97f6d1c53"
