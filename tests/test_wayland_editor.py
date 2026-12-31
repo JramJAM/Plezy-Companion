@@ -106,7 +106,8 @@ linux_start.main(['--fixture', sys.argv[2], sys.argv[3]])
         prefs = self.path.with_name("isolated.json")
         journal = self.path.with_name("isolated-journal.json")
         prefs.write_text("{}")
-        env = dict(os.environ, DISPLAY=":9876", XDG_SESSION_TYPE="wayland", GDK_BACKEND="x11")
+        env = dict(os.environ, DISPLAY=":9876", XDG_SESSION_TYPE="wayland", GDK_BACKEND="x11",
+                   GDK_PIXBUF_MODULE_FILE=os.devnull)
         subprocess.run([sys.executable, "-I", "-B", "-c", probe, Path(__file__).resolve().parents[1] / "src",
                         prefs, journal], env=env, check=True, timeout=12)
         self.assertIn("window", json.loads(journal.read_text()))

@@ -151,7 +151,12 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
             width, height = min(width, area.width - 32), min(height, area.height - 72)
         self.window.set_default_size(max(480, width), max(360, height))
         self.window.set_title(NAME)
-        self.window.set_icon_from_file(str(APP / (ID + ".svg")))
+        try:
+            self.window.set_icon_from_file(str(APP / (ID + ".svg")))
+        except GLib.Error:
+            # Minimal GTK installations can lack the optional SVG loader.
+            # The desktop entry and Wayland app ID still identify the window.
+            self.window.set_icon_name("video-x-generic")
         self.stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False, vexpand=True)
         self.pages = {"Conf Control": self.build_config(), **self.build_modules()}
         for title, page in self.pages.items():
