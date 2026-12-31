@@ -3,6 +3,7 @@
 
 """Follow Plezy's actual MPV screenshot notifications on a dedicated IPC connection."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -183,3 +184,130 @@ class Watcher:
                 self.pending[name] = Candidate(info, show, time.monotonic())
             self._move_ready(context)
         return "Checking new screenshots…" if self.pending else self.last
+
+
+class WatchController:
+    """Schedule one watcher scan at a time, returning to the UI thread for Store and widget updates."""
+
+    def __init__(self, editor, schedule, cancel):
+        self.schedule, self.cancel = schedule, cancel
+        self.editor = editor
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.opener = ThreadPoolExecutor(max_workers=1)
+        self.open_job = None
+        self.watch = self.job = None
+        self.automatic = False
+
+    def update_startup_hint(self):
+        if self.watch:
+            return
+        if self.editor.store.launch_options.get("start_screenshot_watching"):
+            if not self.get_destination():
+                self.show("Choose a destination", "Select a folder and start watching once to save it.", "warn")
+                return
+            detail = "Watching will start the next time Plezy launches."
+        else:
+            detail = ""
+        self.show("Watching is off", detail)
+
+    def player_started(self):
+        if self.editor.store.launch_options.get("start_screenshot_watching") and not self.watch:
+            if self.get_destination():
+                self.start(automatic=True)
+            else:
+                self.update_startup_hint()
+
+    def player_closed(self):
+        if self.automatic:
+            self.stop()
+            self.update_startup_hint()
+
+    def update_open_button(self):
+        self.open_button_ready(bool(self.get_destination().strip()) and self.open_job is None)
+
+    def open_destination(self):
+        self.open_button_ready(False)
+        task = self.opener.submit(self.open_folder, self.get_destination())
+
+        def finish():
+            if not task.done():
+                self.open_job = self.schedule(75, finish)
+                return
+            self.open_job = None
+            self.update_open_button()
+            try:
+                task.result()
+            except (ValueError, OSError) as error:
+                message = (str(error) if isinstance(error, ValueError) else
+                           "Check folder access and that a file manager is available, then try again.")
+                self.open_error(message)
+
+        self.open_job = self.schedule(75, finish)
+
+    def toggle_watch(self):
+        if not self.watch:
+            self.start()
+            return
+        self.stop()
+        self.update_startup_hint()
+
+    def start(self, *, automatic=False):
+        if self.watch:
+            return
+        self.automatic = automatic
+        self.watch = Watcher(self.get_destination(), self.editor.player)
+        self.show("Checking destination…", "")
+        self.task = self.pool.submit(self.watch.start)
+        self.wait(starting=True)
+
+    def wait(self, starting=False):
+        self.job = None
+        if not self.task.done():
+            self.job = self.schedule(75, self.wait, starting)
+            return
+        try:
+            detail = self.task.result()
+            if starting:
+                destination = str(self.watch.destination)
+                self.editor.store.save_organizer(destination=destination)
+                self.set_destination(destination)
+                self.scan()
+                return
+        except Exception as error:
+            self.stop()
+            message = "Check the destination and settings access, then start watching again."
+            if isinstance(error, RecoveryRequired) or (isinstance(error, ValueError) and starting):
+                message = str(error)
+            self.show("Watching paused", message, "error")
+            return
+        source = self.watch.source
+        self.set_source(str(source) if source else "Waiting for Plezy…")
+        warning = detail.startswith(("Could not", "Stop watching"))
+        status = f"Watching  ·  {self.watch.count} moved" if source else "Waiting for Plezy"
+        self.show(status, detail, "warn" if warning else "success" if source else "information")
+        self.job = self.schedule(750, self.scan)
+
+    def scan(self):
+        self.job = None
+        editor = self.editor
+        self.task = self.pool.submit(self.watch.scan, frozenset(editor.pids), editor.playing_video,
+                                     editor.video_sample)
+        self.wait()
+
+    def stop(self):
+        self.automatic = False
+        if self.watch:
+            self.watch.stopped.set()
+            self.pool.submit(self.watch.close)
+            self.set_source("Detected automatically while watching.")
+            self.watch = None
+        if self.job is not None:
+            self.cancel(self.job)
+            self.job = None
+
+    def close(self):
+        if self.open_job is not None:
+            self.cancel(self.open_job)
+        self.opener.shutdown(wait=False, cancel_futures=True)
+        self.stop()
+        self.pool.shutdown(wait=False)

@@ -2,48 +2,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Search and edit the per-series settings shared by the playback modules."""
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
-import json
-import sqlite3
-import threading
 import tkinter as tk
 from tkinter import ttk
 
 import theme_dialogs as messagebox
-from settings_validation import valid_text
+from module_settings import POSITIONS, ShowCatalog, subtitle_description
 from shows import cached_show_titles
 from subtitles import SubtitlePreview, dialogue_scale, panel, set_dialogue_size, wrapping
 from workbench import icon
 from viewport import AutoScrollbar
 
 
-POSITIONS = {"bottom": "Bottom", "center": "Middle", "top": "Top"}
-
-
-def subtitle_description(settings):
-    return f"{POSITIONS[settings['position']]} · {settings['size']}%"
-
-
-def _distinguish(title, key):
-    try:
-        parts = json.loads(key)
-        if isinstance(parts, list) and len(parts) == 2 and all(valid_text(str(part)) for part in parts):
-            return f"{title or 'Series'} · {parts[1]} ({parts[0]})"
-    except (ValueError, RecursionError):
-        pass  # Keep older or unknown series identifiers editable.
-    return f"{title or 'Series'} · {key}"
-
-
-class ShowLibrary:
+class ShowLibrary(ShowCatalog):
     def __init__(self, page, editor):
-        self.editor = editor
-        self.store = editor.store
+        super().__init__(editor, page.after, page.after_cancel)
         self.page = page
-        self.snapshot = self.preset_context = self.subtitle_context = None
-        self.lookup = self.lookup_job = None
-        self.stopping = threading.Event()
-        self.reader = ThreadPoolExecutor(max_workers=1)
         colors, app = editor.colors, editor.appearance
         self.count = tk.StringVar(page, "0 shows")
         page.rowconfigure(0, weight=1)
@@ -198,67 +171,21 @@ class ShowLibrary:
             width = max(font.measure(self.tree.heading(column, "text")), app.typeface().measure(sample))
             self.tree.column(column, width=width + 16, minwidth=width + 16)
 
-    def keys(self):
-        local = self.store.local
-        return set(local.get("show_titles", {})) | set(local.get("switcher", {}).get("shows", {})) | set(self.store.subtitles)
+    @staticmethod
+    def lookup_titles(*args):
+        return cached_show_titles(*args)
 
-    def open(self):
-        self.refresh()
-        missing = self.keys() - self.store.local.get("show_titles", {}).keys()
-        if missing and self.lookup is None:
-            database = self.store.preferences.with_name("plezy_downloads.db")
-            self.lookup = self.reader.submit(cached_show_titles, database, missing, self.stopping)
-            self.lookup_job = self.page.after(100, self._finish_lookup)
-
-    def _finish_lookup(self):
-        if not self.lookup.done():
-            self.lookup_job = self.page.after(100, self._finish_lookup)
-            return
-        lookup, self.lookup, self.lookup_job = self.lookup, None, None
-        try:
-            names = lookup.result()
-        except (sqlite3.Error, OSError):
-            return  # The saved associations remain editable by series ID.
-        missing = self.keys() - self.store.local.get("show_titles", {}).keys()
-        try:
-            self.store.remember_titles({key: name for key, name in names.items() if key in missing})
-        except OSError:
-            self.editor.appearance.configure_status(self.note, "Could not save show titles. Try reopening this page.", "warn")
-            return
-        self.refresh()
-
-    def close(self):
-        if self.lookup_job is not None:
-            self.page.after_cancel(self.lookup_job)
-        self.stopping.set()
-        self.reader.shutdown(wait=False, cancel_futures=True)
+    def warn(self, text):
+        self.editor.appearance.configure_status(self.note, text, "warn")
 
     def refresh(self):
-        local = self.store.local
-        playing = self.editor.playing_show[0] if self.editor.playing_show else None
-        snapshot = (local.get("show_titles", {}), local.get("switcher", {}).get("shows", {}),
-                    self.store.subtitles, self.search.get(), self.editor.document["presets"], playing)
-        if snapshot == self.snapshot:
+        result = self.visible_rows(self.search.get())
+        if result is None:
             return
-        self.snapshot = snapshot
-        titles, _, _, query, presets, _ = snapshot
-        keys = self.keys()
-        self.count.set("1 show" if len(keys) == 1 else f"{len(keys)} shows")
-        counts = Counter(titles.get(key) for key in keys)
-        rows = []
-        for key in keys:
-            title = titles.get(key)
-            if not title or counts[title] > 1:
-                title = _distinguish(title, key)
-            if query.casefold() not in title.casefold():
-                continue
-            row = self.store.show_row(key, presets)
-            subs = self.store.subtitles.get(key)
-            rows.append((title, key, presets[row]["name"] if row is not None else "—",
-                         subtitle_description(subs) if subs else "—"))
+        rows, playing, count, note = result
+        self.count.set("1 show" if count == 1 else f"{count} shows")
         previous = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
-        rows.sort(key=lambda item: (item[1] != playing, item[0].casefold()))
         for index, (title, key, preset, subs) in enumerate(rows):
             tags = ("alternate",) if index % 2 else ()
             self.tree.insert("", "end", iid=key, text=title, values=(preset, subs),
@@ -269,8 +196,6 @@ class ShowLibrary:
             self.tree.focus(target)
             self.tree.selection_set(target)
             self.tree.see(target)
-        note = "Shows from Plezy’s local episode history" if rows else (
-            "No matching shows. Try part of a title." if keys else "Play an episode in Plezy to add its show.")
         self.editor.appearance.configure(self.note, text=note, bg=self.editor.colors.bg, fg=self.editor.colors.muted)
         self.load_selection()
 
@@ -316,10 +241,7 @@ class ShowLibrary:
                 if row < 0 and not clear:
                     self.editor.appearance.configure_status(self.note, "Choose a preset to save.", "warn")
                     return
-                self.store.set_show_preset(key, None if clear else self.editor.document["presets"][row])
-                if self.editor.playing_show and self.editor.playing_show[0] == key:
-                    self.editor.cancel_choice()
-                    self.editor.preset_context = None
+                self.save_preset(key, None if clear else row)
             else:
                 if not clear and self.position.current() < 0:
                     self.editor.appearance.configure_status(self.note, "Choose a subtitle position.", "warn")

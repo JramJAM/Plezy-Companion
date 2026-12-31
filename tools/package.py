@@ -28,12 +28,17 @@ COMMON = (
     "settings_validation.py", "show_library.py", "shows.py", "switcher.py",
     "theme_dialogs.py", "theme_library.py", "theme_picker.py", "viewport.py",
 )
+CONTROLLERS = ("editor_core.py", "playback.py", "module_settings.py")
 RUNTIME = COMMON + (
     "windows.py", "windows_appearance.py",
 )
 LINUX = COMMON + (
     "linux_appearance.py", "linux_desktop.py", "linux_player.py", "linux_start.py",
     "linux_shortcuts.py", "jam-plezy-companion.svg",
+)
+WAYLAND = (
+    "wayland_editor.py", "wayland_playback.py", "wayland_switcher.py",
+    "wayland_themes.py", "wayland_modules.py", "wayland_organizer.py",
 )
 
 
@@ -85,6 +90,14 @@ def collect(tree, linux=False):
         files["app/LICENSE"] = license_text
     for name in (LINUX if linux else RUNTIME):
         files["app/" + name] = read(source + name)
+    # Keep older reviewed revisions buildable. Once a launcher imports
+    # the new interface all its modules are required, even if one is missing.
+    if b"from editor_core import" in files["app/editor.py"]:
+        for name in CONTROLLERS:
+            files["app/" + name] = read(source + name)
+    if linux and b"import wayland_editor" in files["app/linux_start.py"]:
+        for name in WAYLAND:
+            files["app/" + name] = read(source + name)
     if git("ls-tree", tree, THEMES_PATH):
         asset = read(THEMES_PATH)
         if hashlib.sha256(asset).hexdigest() != THEMES_SHA256:

@@ -7,13 +7,13 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 import os
 from pathlib import Path
-import re
 import sys
 import time
 import tkinter as tk
 from tkinter import ttk
 
 import workbench
+from editor_core import DEBAND_FIELDS, DEBAND_HINT, EditorCore, deband_updates
 from organizer_view import OrganizerView
 from config_view import build_config_view
 from subtitles import build_subtitles, set_dialogue_size
@@ -22,41 +22,25 @@ from appearance import Appearance, AppearanceNotifications
 import theme_dialogs as messagebox
 from theme_library import SYSTEM, partner
 from theme_picker import ThemePicker, short_text
-from show_library import ShowLibrary, subtitle_description
-from live import LivePlayer
+from module_settings import subtitle_description, subtitle_details
+from show_library import ShowLibrary
+from playback import COMPARISON_HOTKEY, LAUNCH_OPTIONS, PlaybackController
 from switcher import FloatingSwitcher
 from viewport import AutoScrollbar, Viewport
 from presets import (
     FAVORITE_COUNT, Store,
-    new_preset, option_lines, preset_reference, preset_row, text_key, update_options,
+    option_lines, text_key, update_options,
 )
 from desktop import (
     MOD_CONTROL, MOD_SHIFT, WINDOWS, active_dialog, bind_close, favorite_key,
-    KeyboardShortcut, PresetHotkeys, close_handle, launch, plezy_pids, request_close, restore_window, single_instance,
+    PresetHotkeys, close_handle, launch, plezy_pids, request_close, restore_window, single_instance,
     window_bounds,
 )
 
 APP_NAME = "JAM Plezy Companion"
 
-DEBAND_FIELDS = {
-    "deband-iterations": ("Iterations", 0, 16),
-    "deband-threshold": ("Threshold", 0, 4096),
-    "deband-range": ("Range", 1, 64),
-    "deband-grain": ("Grain", 0, 4096),
-}
-DEBAND_HINT = "Blank fields use MPV defaults."
-WHOLE_NUMBER = r"[+-]?[0-9]+"
-DECIMAL_NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
-COMPARISON_HOTKEY = FAVORITE_COUNT + 1
-LAUNCH_OPTIONS = {
-    "auto_launch": f"Launch Plezy when {APP_NAME} opens",
-    "open_switcher": "Open floating switcher when Plezy opens",
-    "minimize_editor": f"Minimize {APP_NAME} when Plezy opens",
-    "start_screenshot_watching": "Start screenshot watching when Plezy launches",
-}
 
-
-class Editor:
+class Editor(EditorCore, PlaybackController):
     def __init__(self, root, store, executable, *, fixture=False):
         self.fixture = fixture
         self.closing = False
@@ -64,24 +48,7 @@ class Editor:
         self.close_job = None
         self.playback_checks = ThreadPoolExecutor(max_workers=1)
         self.root, self.store, self.executable = root, store, executable
-        self.find_plezy = store.is_running
-        self.player = LivePlayer(store.preferences)
-        self.pool = ThreadPoolExecutor(max_workers=1)
-        self.live_task = None
-        self.requested_preset = self.playback_preset = None
-        self.video_title = self.playback_shader = None
-        self.shader_readout = (self.player.shaders.status, None)
-        self.live_status = ("off", ())
-        self.live_query = None
-        self.live_started = self.video_sample = 0
-        self.playing_locator = self.playing_show = self.pending_show_choice = None
-        self.playing_video = self.temporary_subtitles = None
-        self.preset_context = None
-        self.pids = self.find_plezy()
-        self.shortcut_video_active = False
-        self.observed_pids = set()
-        self.launch_windows_pending = False
-        self.restart_deadline = None
+        self.init_player()
         self.error = ""
         self.document = store.current
         self.switcher = None
@@ -632,22 +599,6 @@ class Editor:
         self.brand_image = icon.subsample(2, 2) if self.appearance.typeface().metrics("linespace") < 24 else icon
         self.toolbar.brand.configure(image=self.brand_image)
 
-    def subtitle_scope(self):
-        override = self.store.global_subtitles
-        if override.get("enabled"):
-            return "Global", None, override["settings"]
-        if self.pids and self.player.enabled(self.document["active"]):
-            if self.playing_show:
-                return "This show", self.playing_show, self.store.subtitles.get(self.playing_show[0])
-            video = self.playing_video
-            if video and video.key:
-                return "This video", video, self.store.video_subtitles.get(video.key)
-            if video:
-                temporary = self.temporary_subtitles
-                saved = temporary[1] if temporary and temporary[0] == video else None
-                return "This playback", video, saved
-        return None, None, None
-
     def refresh_subtitles(self):
         context = self.subtitle_scope()
         scope, source, saved = context
@@ -663,35 +614,9 @@ class Editor:
             self.subtitle_save.configure(text=action, state="normal" if scope else "disabled")
             self.subtitle_reset.configure(state="normal" if saved and not global_mode else "disabled")
             self.subtitle_position.configure(state="readonly" if scope else "disabled")
-        if scope:
-            if global_mode:
-                message = "Global settings for all videos"
-            elif scope == "This show":
-                message = source[1] + " · This show"
-            elif scope == "This video":
-                title = f", {self.video_title}" if self.video_title else ""
-                message = f"This video{title} · " + ("Saved" if saved else "Using player settings")
-            else:
-                message = "This playback only · " + ("Applied" if saved else "Using player settings")
-            failures = [key for key in self.live_status[1] if key.startswith("sub-")]
-            if failures:
-                message += " · Could not apply: " + ", ".join(failures)
-        else:
-            message = ("Play a video in Plezy." if self.player.enabled(self.store.disk["active"])
-                       else "Enable live switching to adjust subtitles during playback.")
+        message, self.subtitle_summary, hint = subtitle_details(self, context)
         self.subtitle_status.configure(text=message)
-        summary = subtitle_description(saved) if saved else "Player settings"
-        self.subtitle_saved.configure(text="Saved setting   ·   " + summary if scope else "")
-        self.subtitle_summary = summary if scope else ""
-        hint = {
-            "Global": "Turn off Global Override to use individual video or show settings.",
-            "This show": "These settings apply to every episode of this show.",
-            "This video": "Companion will remember these settings for this video only.",
-            "This playback": "Companion cannot identify this video. Changes last only for this playback.",
-            None: "Leave Global Override off to adjust just the current video or show.",
-        }[scope]
-        if scope:
-            hint += " Select a subtitle track in Plezy to see changes."
+        self.subtitle_saved.configure(text="Saved setting   ·   " + self.subtitle_summary if scope else "")
         self.subtitle_hint.configure(text=hint)
 
     def subtitle_controls(self):
@@ -730,6 +655,9 @@ class Editor:
         self.refresh_subtitles()
         self.poll_live()
 
+    def cancel_check(self, job):
+        self.root.after_cancel(job)
+
     def check_playback(self, kind, check, complete):
         # A pipe read can stall for over a second. Deliver the result on Tk's thread.
         if kind in self.checks:
@@ -750,40 +678,8 @@ class Editor:
 
         self.checks[kind] = task, self.root.after(35, finish)
 
-    def save_subtitles(self, reset=False):
-        context = self.subtitle_scope()
-        scope, source, _ = context
-        locator = self.playing_locator
-        expected = locator if scope == "This show" else source
-        settings = self.subtitle_controls()
-
-        def save(current):
-            try:
-                if scope == "Global":
-                    self.store.configure_global_subtitles(True, settings)
-                elif not current or context != self.subtitle_scope() or current != expected:
-                    self.error = "Playback changed. Check the current video and apply subtitles again."
-                    self.update_status()
-                    return
-                elif scope == "This show":
-                    self.store.save_subtitles(source[0], None if reset else settings)
-                elif scope == "This video":
-                    self.store.save_video_subtitles(source.key, None if reset else settings)
-                else:
-                    self.temporary_subtitles = None if reset else (source, settings)
-            except OSError as error:
-                messagebox.showerror("Could not save subtitles", str(error), parent=self.root)
-                return
-            self.error = ""
-            self.poll_live()
-            self.refresh_subtitles()
-
-        if scope == "Global":
-            save(None)
-        elif scope == "This show":
-            self.check_playback("subtitles", self.player.current_locator, save)
-        elif scope:
-            self.check_playback("subtitles", self.player.current_playback, save)
+    def subtitle_save_error(self, error):
+        messagebox.showerror("Could not save subtitles", str(error), parent=self.root)
 
     def build_deband(self, parent):
         app, c = self.appearance, self.colors
@@ -818,23 +714,6 @@ class Editor:
     def label(self, parent, text, bg=None, color=None, size=10, bold=False):
         return self.appearance.make(tk.Label, parent, text=text, bg=bg or self.colors.bg, fg=color or (self.colors.caption if bg is self.colors.panel else self.colors.text),
                         font=self.appearance.typeface(size, bold), anchor="w")
-
-    def active_index(self):
-        name = self.store.selected_name
-        if name == "":
-            return "current"
-        current = text_key(self.player.strip(self.document["active"]))
-        matches = [index for index, preset in enumerate(self.document["presets"])
-                   if text_key(preset["text"]) == current]
-        for index in matches:
-            if self.document["presets"][index]["name"] == name:
-                return index
-        return next(iter(matches), "current")
-
-    def active_name(self, row):
-        if isinstance(row, int):
-            return self.document["presets"][row]["name"]
-        return "Custom configuration" if self.player.strip(self.document["active"]).strip() else "Plezy defaults"
 
     def update_save_state(self, *_):
         if self.row is None:
@@ -1072,21 +951,6 @@ class Editor:
         self.sync_shortcuts()
         self.update_status()
 
-    @property
-    def comparison_shortcut(self):
-        return KeyboardShortcut.from_saved(self.store.comparison_key)
-
-    def comparison_target(self, active):
-        a, b = self.comparison_rows.get("A"), self.comparison_rows.get("B")
-        if a is None or b is None or a == b:
-            return None
-        return "B" if active == a else "A"
-
-    def toggle_comparison(self):
-        target = self.comparison_target(self.active_index())
-        if target:
-            self.use_saved_preset(self.comparison_rows[target])
-
     def sync_shortcuts(self):
         requested = {}
         if (not self.fixture and self.shortcut_video_active and self.pids
@@ -1136,11 +1000,6 @@ class Editor:
                 self.toggle_comparison()
             else:
                 self.use_favorite(slot)
-
-    def use_favorite(self, slot):
-        row = self.favorite_rows.get(slot)
-        if row is not None:
-            self.use_saved_preset(row)
 
     def use_saved_preset(self, row, *, automatic=False):
         try:
@@ -1211,17 +1070,11 @@ class Editor:
 
     def commit_deband_fields(self, _event=None):
         self.sync_deband()
-        updates = {}
-        for key, draft in self.deband_edits().items():
-            label, low, high = DEBAND_FIELDS[key]
-            value = draft.strip()
-            whole = key == "deband-iterations"
-            pattern = WHOLE_NUMBER if whole else DECIMAL_NUMBER
-            if value and (not re.fullmatch(pattern, value) or not low <= float(value) <= high):
-                kind = "a whole number" if whole else "a number"
-                self.appearance.configure(self.deband_hint, text=f"{label} needs {kind} from {low} to {high}.", fg=self.colors.warn)
-                return False
-            updates[key] = value or None
+        try:
+            updates = deband_updates(self.deband_edits())
+        except ValueError as error:
+            self.appearance.configure(self.deband_hint, text=str(error), fg=self.colors.warn)
+            return False
         if updates:
             for key, value in updates.items():
                 self.deband_values[key].set(value or "")
@@ -1304,86 +1157,11 @@ class Editor:
             self.name_entry.focus_set()
             self.name_entry.selection_range(0, "end")
 
-    def cancel_choice(self):
-        self.pending_show_choice = None
-        if pending := self.checks.pop("preset", None):
-            task, job = pending
-            task.cancel()
-            self.root.after_cancel(job)
-
-    def commit(self, after, name, renamed_row=None, remember_row=None):
-        self.store.stage(self.document, after, name, renamed_row)
-        if remember_row is not None:
-            self.cancel_choice()
-            self.live_query = None
-            if not self.store.preset_override and self.pids and self.player.enabled(after["active"]):
-                reference = preset_reference(after["presets"][remember_row])
-                observed, show = self.playing_locator, self.playing_show
-
-                def remember(locator):
-                    if not locator or self.store.preset_override:
-                        return
-                    if observed and observed != locator:
-                        self.error = "Playback changed. Select the preset again to remember it for this show."
-                        return
-                    row = preset_row(self.document["presets"], reference)
-                    if row is not None and show and locator == observed:
-                        self.store.set_show_preset(show[0], self.document["presets"][row])
-                    else:
-                        # Let the background playback poll resolve the series from the cache.
-                        self.pending_show_choice = locator, reference
-                    self.live_query = None
-
-                self.check_playback("preset", self.player.current_locator, remember)
-        self.document = self.store.current
-        self.error = ""
-        self.flush()
-
-    def select_preset(self, document, row):
-        preset = document["presets"][row]
-        document["active"] = self.player.decorate(preset["text"], self.player.enabled(document["active"]))
-        return preset["name"]
-
-    def flush(self):
-        if self.pids or not self.store.pending:
-            return False
-        try:
-            if self.store.flush():
-                self.error = ""
-                return True
-        except (OSError, ValueError) as error:
-            self.error = str(error)
-        return False
-
     def save(self, activate=False):
         if not self.commit_deband_fields():
             return False
-        after = copy.deepcopy(self.document)
-        name = self.store.selected_name
-        row = self.row
-        text = self.text()
-        renamed_row = None
         try:
-            if row != "current":
-                label = self.name.get().strip()
-                if not label:
-                    raise ValueError("Enter a name for the preset.")
-                if any(p["name"] == label for i, p in enumerate(after["presets"]) if i != row):
-                    raise ValueError("A preset with that name already exists.")
-                if row == "new":
-                    row = len(after["presets"])
-                    after["presets"].append(new_preset(label, text))
-                else:
-                    if after["presets"][row]["name"] != label:
-                        renamed_row = row
-                    after["presets"][row].update(name=label, text=text)
-                if activate or self.row == self.active_index():
-                    name = self.select_preset(after, row)
-            else:
-                if text_key(text) != text_key(self.player.strip(after["active"])):
-                    name = ""
-                after["active"] = self.player.decorate(text, self.player.enabled(after["active"]))
-            self.commit(after, name, renamed_row, remember_row=row if activate and isinstance(row, int) else None)
+            row = self.save_draft(self.name.get(), self.text(), activate)
             self.show(row)
             self.poll_live()
             self.update_status()
@@ -1515,75 +1293,6 @@ class Editor:
         finally:
             self.update_status()
 
-    def poll_live(self):
-        override = self.store.global_subtitles
-        global_settings = override.get("settings") if override.get("enabled") else None
-        query = (frozenset(self.pids), self.store.disk["active"], self.document["active"], self.store.subtitles,
-                 global_settings, self.store.video_subtitles, self.temporary_subtitles, self.store.auto_shaders)
-        if query != self.live_query:
-            self.live_status = ("applying", ())
-            self.playback_shader = None
-        if self.live_task is not None and self.live_task.done():
-            task, self.live_task = self.live_task, None
-            if query == self.live_query:
-                try:
-                    self.live_status, locator, show, active, video = task.result()
-                except Exception:
-                    self.live_status, locator, show, active, video = ("waiting", ()), None, None, False, None
-                    self.error = "Playback could not be checked. Reload to retry."
-                # Only a completed poll for this request can confirm the preset.
-                # Keep it separate from the selection while a new one is applying.
-                self.playback_preset = self.requested_preset if active and self.live_status[0] == "live" else None
-                shaders = self.player.shaders
-                self.playback_shader = shaders.confirmed_name if active else None
-                self.shader_readout = (shaders.status, shaders.band)
-                self.video_title = self.player.media_title if active else None
-                self.video_sample = self.live_started if active else 0
-                if video != self.playing_video:
-                    self.temporary_subtitles = None
-                    self.playing_video = video
-                if active != self.shortcut_video_active:
-                    self.shortcut_video_active = active
-                    self.sync_shortcuts()
-                self.observe_show(locator if active else None, show if active else None)
-        if self.live_task is None:
-            self.live_query = (query[0], query[1], self.document["active"], self.store.subtitles,
-                               global_settings, self.store.video_subtitles, self.temporary_subtitles, self.store.auto_shaders)
-            self.requested_preset = self.active_name(self.active_index())
-            self.live_started = time.time_ns()
-            self.live_task = self.pool.submit(self.player.poll, *self.live_query)
-
-    def observe_show(self, locator, show):
-        self.playing_locator, self.playing_show = locator, show
-        if show:
-            self.store.remember_titles({show[0]: show[1]})
-        if self.store.preset_override or "preset" in self.checks:
-            return
-        presets = self.document["presets"]
-        if self.pending_show_choice:
-            source, reference = self.pending_show_choice
-            if source == locator and not show:
-                return
-            self.pending_show_choice = None
-            if source == locator and show and (row := preset_row(presets, reference)) is not None:
-                self.store.stage(self.document, self.document, self.store.selected_name,
-                                 show_choice=(show[0], row))
-                return
-        # With live switching disabled the running player cannot report its show.
-        if self.pids and self.live_status[0] == "off":
-            return
-        active = self.shortcut_video_active
-        row = self.store.show_row(show[0], presets) if show else None
-        if row is None:
-            row = self.store.default_row(presets)
-        context = (active, locator, show, row)
-        changed = self.preset_context != context
-        self.preset_context = context
-        if row is not None and (changed or not active) and row != self.active_index():
-            self.use_saved_preset(row, automatic=True)
-            if active:
-                self.live_status = ("applying", ())
-
     def set_status(self, *parts, playback=()):
         message = "  ·  ".join(filter(None, parts))
         if message != self.playback_status or playback != self.playback_parts:
@@ -1688,43 +1397,7 @@ class Editor:
 
     def tick(self):
         try:
-            previous_pids = self.observed_pids
-            self.pids = self.find_plezy()
-            if previous_pids != self.pids:
-                self.playback_preset = self.video_title = self.playback_shader = None
-                self.shortcut_video_active = False
-                self.sync_shortcuts()
-            if not self.pids and previous_pids and not self.store.pending:
-                self.store.reload()
-            self.observed_pids = self.pids
-            if previous_pids and self.pids.isdisjoint(previous_pids):
-                self.organizer.player_closed()
-            if self.pids and self.pids.isdisjoint(previous_pids):
-                self.organizer.player_started()
-            if not self.pids:
-                self.launch_windows_pending = False
-            elif self.pids.isdisjoint(previous_pids) or self.launch_windows_pending:
-                self.apply_launch_options()
-            saved = self.flush()
-            if self.document != (self.store.pending["after"] if self.store.pending else self.store.disk):
-                if self.dirty():
-                    self.error = "Plezy changed its MPV settings. Reload before saving."
-                else:
-                    self.document = self.store.current
-                    self.show(self.active_index())
-            elif saved:
-                self.draw_list()
-            if self.restart_deadline is not None:
-                if not self.pids:
-                    self.restart_deadline = None
-                    if not self.store.pending:
-                        self.pids = {launch(self.executable)}
-                elif time.monotonic() >= self.restart_deadline:
-                    self.restart_deadline = None
-                    self.error = "Plezy stayed open. Exit it to save changes, then open it again."
-            self.poll_live()
-        except (OSError, ValueError) as error:
-            self.error = str(error)
+            self.check_player(launch)
         finally:
             if not self.closing:
                 self.tick_job = self.root.after(250 if self.pids else 750, self.tick)
@@ -1765,9 +1438,7 @@ class Editor:
             if self.hotkeys:
                 self.hotkeys.close()
             self.playback_checks.shutdown(wait=False, cancel_futures=True)
-            self.player.cancelled = True
-            self.pool.submit(self.player.disconnect)
-            self.pool.shutdown(wait=False)
+            self.stop_player()
             self.appearance_notifications.close()
             self.appearance.close()
             self.root.destroy()

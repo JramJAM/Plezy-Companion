@@ -15,38 +15,40 @@ The launcher looks for an installed Python through uv, the Windows Python launch
 
 ## Linux environment
 
-Use the distribution’s Python 3.10+ and Tk 8.6. The tested Linux environment uses Ubuntu 24.04 packages. Python 3.12, `python3-tk`, `python3-gi` and `gir1.2-gtk-3.0` provide the full desktop integration. There are no pip dependencies. The launcher also supports a private Tk installation using APT and dpkg-deb on Linux systems with those packages. It needs the system Tcl 8.6 library. No runtime packages are redistributed.
+Use the distribution’s Python 3.10 or newer. The launcher defaults to `/usr/bin/python3`. On Ubuntu install `python3-gi` and `gir1.2-gtk-3.0` for native Wayland, and `python3-tk` for X11. The Wayland editor does not load Tk or require XWayland. The optional private Tk 8.6 setup remains available on X11. No runtime packages are redistributed.
+
+Run `"./JAM Plezy Companion.sh" --setup` from the checkout or the extracted application to add the menu entry. The menu uses the same launcher, so it follows the active session. If set, `JAM_PLEZY_PYTHON` must point to an absolute interpreter with the selected toolkit. Rerun setup after moving the application or changing interpreters.
+
+### Native Wayland
+
+A Wayland session or socket selects GTK even when the desktop also sets DISPLAY. An explicit X11 session with DISPLAY uses Tk. For diagnostics set `JAM_PLEZY_UI=wayland` or `JAM_PLEZY_UI=tk` for one launch. The latter also supports a custom interpreter with a Wayland build of Tk. An unavailable native GTK backend reports an error instead of silently connecting to X11.
+
+In a Wayland session, run these checks from the project root. The package test uses Python 3.12+, builds HEAD, extracts it into a temporary folder and checks the desktop entry and the Wayland surface of the real launcher.
 
 ```sh
-"./JAM Plezy Companion.sh" --setup
-python3 -B -m unittest discover -s tests -v
+env -u DISPLAY GDK_BACKEND=wayland GSETTINGS_BACKEND=memory /usr/bin/python3 -B -m unittest discover -s tests -p 'test_wayland*.py' -v
+env -u DISPLAY /usr/bin/python3 -I -B .github/tools/wayland_ci.py
+```
+
+Use the disposable fixture below to check both switcher layouts, dialogs, native file choosers, large text, window resizing and themes. Narrow windows use a module selector and the menu for launch and switcher controls. GTK uses the same preset queue, playback rules, show cache, theme files and shortcut commands as Tk.
+
+Wayland compositors place and stack windows. Companion restores the editor size, preserves the last X11 position, and leaves the switcher opaque without changing saved opacity. A compositor can keep fullscreen video above the switcher. Use its window menu to pin the switcher when available. App shortcuts work with focus. For other applications use desktop-assigned commands, with explicit approval for GNOME shortcut changes. Close Plezy yourself when prompted for a restart.
+
+### X11 and shared checks
+
+Run Tk tests on a disposable X server. Use process-local GTK_THEME and GSETTINGS_BACKEND=memory for appearance simulations. The full Git suite uses configurable Git hooks in temporary copies and needs Git 2.56 or compatible. See AGENTS.md for the additional owner profile checks.
+
+```sh
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory xvfb-run -a -s "-screen 0 1920x1200x24" /usr/bin/python3 -B -m unittest discover -s tests -v
 python3 -I -B .github/tools/test_git_privacy.py LinuxProfiles -v
 python3 -I -B .github/tools/test_git_privacy.py -v
 ```
 
-With private Tk only, run the application tests through the same loader from the root.
+With private Tk only, run the Tk tests through the loader from the root.
 
 ```sh
 python3 -I -B -c 'import sys,unittest; sys.path.insert(0,"src"); import linux_start; linux_start.load_tk(); unittest.main(module=None, argv=["tests","discover","-s","tests","-v"])'
 ```
-
-Use a disposable X11 display for unattended UI tests. Check a real Wayland session with XWayland separately. Use process-local GTK_THEME and GSETTINGS_BACKEND=memory for appearance simulations. The full Git suite exercises configurable Git hooks in temporary copies and needs Git 2.56 or compatible. Linux owner synchronization continues to use the shared helper and standard hooks. Run the extra profile checks in AGENTS.md as well.
-
-### Native Wayland preview
-
-The launcher defaults to `/usr/bin/python3`. Most distribution builds of Tk use X11 and need XWayland on a Wayland desktop. To try the same editor on native Wayland, set `JAM_PLEZY_PYTHON` to the absolute path of a Python interpreter linked to [Tk built with Wayland support](https://github.com/tcltk/tk/blob/main/wayland/README). This is an experimental Tk build. The optional private Tk 8.6 installer supplies only the X11 backend.
-
-Use the disposable fixture described below. Check the backend with the same interpreter, then run the launcher without an X display.
-
-```sh
-export JAM_PLEZY_PYTHON=/opt/wayland-python/bin/python3
-env -u DISPLAY "$JAM_PLEZY_PYTHON" -I -B -c 'import tkinter as tk; root = tk.Tk(); print(root.tk.call("tk", "windowingsystem")); root.destroy()'
-env -u DISPLAY "./JAM Plezy Companion.sh" --fixture "$folder/prefs.json" "$folder/changes.json"
-```
-
-The probe should print `wayland`. A Wayland session or Wayland GTK theme provider alone does not establish which backend draws the editor. Running `--setup` remembers the chosen interpreter in the menu entry. Unset `JAM_PLEZY_PYTHON` and repeat setup to return to the default.
-
-On native Wayland the compositor places and stacks windows. Companion restores the editor size, keeps the last X11 position for future X11 sessions, and leaves the switcher opaque without changing its saved opacity. Check both switcher layouts, focused shortcuts, modal dialogs and the desktop shortcut commands separately. The compositor may keep fullscreen video above the switcher.
 
 ### Linux integration boundaries
 

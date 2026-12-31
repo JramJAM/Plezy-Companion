@@ -5,7 +5,8 @@
 import tkinter as tk
 from tkinter import ttk
 
-from auto_shaders import BANDS, CHOICES, CUTOFFS, valid_rules
+from auto_shaders import BANDS, CHOICES, CUTOFFS
+from module_settings import shader_ranges, shader_rules, shader_status
 from presets import Conflict
 from workbench import check_indicator, icon
 import theme_dialogs
@@ -180,10 +181,7 @@ class ShaderView:
             theme_dialogs.showinfo("Plezy shader setting", message, parent=self.editor.root)
 
     def ranges(self):
-        rules = self.editor.store.auto_shaders
-        lower, upper, gigas = (str(rules[k]).removesuffix(".0") for k in CUTOFFS)
-        for label, text in zip(self.labels, (f"Below {lower} Mbps", f"{lower} to {upper} Mbps",
-                                             f"Over {upper} through {gigas} Mbps", f"Above {gigas} Mbps")):
+        for label, text in zip(self.labels, shader_ranges(self.editor.store.auto_shaders)):
             label.configure(text=text)
 
     def persist(self, changes, owner=None):
@@ -210,15 +208,12 @@ class ShaderView:
             self.editor.update_status()
 
     def save(self, owner=None):
-        rules = self.editor.store.auto_shaders
         try:
-            rules["enabled"] = self.enabled.get()
-            for key, field in zip(CUTOFFS, self.cutoffs):
-                if field.get() != str(rules[key]):
-                    rules[key] = float(field.get())
+            rules = shader_rules(self.editor.store.auto_shaders, self.enabled.get(),
+                                 (field.get() for field in self.cutoffs))
         except ValueError:
             return self.invalid(owner)
-        return self.persist(rules, owner) if valid_rules(rules) else self.invalid(owner)
+        return self.persist(rules, owner)
 
     def invalid(self, owner):
         theme_dialogs.showerror("Check bitrate cutoffs",
@@ -227,14 +222,6 @@ class ShaderView:
         return False
 
     def refresh(self, live):
-        band = None
-        if not self.enabled.get():
-            text = "Auto Shaders is off."
-        elif not live:
-            text = "Enable live switching and restart Plezy to connect."
-        elif not self.editor.playing_video:
-            text = "Waiting for playback."
-        else:
-            text, band = self.editor.shader_readout
+        text, band = shader_status(self.editor, self.enabled.get(), live)
         self.highlight(band)
         self.status.configure(text=text)

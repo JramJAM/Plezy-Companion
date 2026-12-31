@@ -90,14 +90,14 @@ class Player:
                 and Path(self.command[0]).is_file() and os.access(self.command[0], os.X_OK))
 
 
-def discover(root=None):
+def discover(root=None, *, choose=None):
     """Return one explicit profile, its own queue and a matching launcher."""
     override = os.environ.get("JAM_PLEZY_PREFERENCES")
     profiles = [Path(override)] if override else candidates()
     if len(profiles) == 1:
         profile = profiles[0]
     elif root is not None:
-        profile = _choose(root, profiles)
+        profile = (choose or _choose)(root, profiles)
         if profile is None:
             return None
     elif profiles:

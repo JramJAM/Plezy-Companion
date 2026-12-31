@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 JramJAM
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tk shortcuts and explicit desktop commands without system-wide key monitoring."""
+"""Focused shortcuts and explicit desktop commands without system-wide key monitoring."""
 from dataclasses import dataclass
 import errno
 import hashlib
@@ -299,23 +299,31 @@ def send_shortcut(slot):
         client.sendto(bytes([slot]), address())
 
 
+def receive_shortcut(server):
+    """Read one command with kernel-supplied credentials from our own user."""
+    size = struct.calcsize("3i")
+    try:
+        data, fields, flags, _ = server.recvmsg(1, socket.CMSG_SPACE(size))
+    except BlockingIOError:
+        return None
+    if flags or len(data) != 1:
+        return None
+    for level, kind, payload in fields:
+        if level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS and len(payload) == size:
+            _, uid, _ = struct.unpack("3i", payload)
+            if uid == os.getuid():
+                return data[0]
+    return None
+
+
 def listen(server, editor):
     """Route custom GNOME shortcuts through the same active-video checks."""
     import tkinter as tk
 
     def receive(*_):
-        size = struct.calcsize("3i")
-        try:
-            data, fields, flags, _ = server.recvmsg(1, socket.CMSG_SPACE(size))
-        except BlockingIOError:
-            return
-        if flags or len(data) != 1 or not editor.hotkeys:
-            return
-        for level, kind, payload in fields:
-            if level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS:
-                _, uid, _ = struct.unpack("3i", payload)
-                if uid == os.getuid() and data[0] in editor.hotkeys.registered and not current_grab(editor.root):
-                    editor.hotkeys.events.append(data[0])
+        slot = receive_shortcut(server)
+        if editor.hotkeys and slot in editor.hotkeys.registered and not current_grab(editor.root):
+            editor.hotkeys.events.append(slot)
 
     editor.root.tk.createfilehandler(server, tk.READABLE, receive)
     editor.root.bind("<Destroy>", lambda event: editor.root.tk.deletefilehandler(server)

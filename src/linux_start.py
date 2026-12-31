@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 JramJAM
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Linux launcher, optional per-user Tk dependencies and applications menu entry."""
+"""Select the desktop toolkit before importing any display-dependent code."""
 import ctypes
 import importlib.util
 import os
@@ -105,9 +105,53 @@ def install_tk():
         staging.rename(RUNTIME)
 
 
+def use_wayland():
+    # A Wayland session can also advertise an XWayland display. An explicit
+    # X11 session (including a nested X server) takes precedence over stale
+    # inherited socket variables when it actually has a display.
+    backend = os.getenv("JAM_PLEZY_UI", "auto")
+    if backend not in ("auto", "tk", "wayland"):
+        raise ValueError("Choose auto, tk or wayland for JAM_PLEZY_UI.")
+    if backend != "auto":
+        return backend == "wayland"
+    session = os.getenv("XDG_SESSION_TYPE", "").lower()
+    if session == "x11" and os.getenv("DISPLAY"):
+        return False
+    return bool(session == "wayland" or os.getenv("WAYLAND_DISPLAY") or os.getenv("WAYLAND_SOCKET"))
+
+
+def load_wayland(*, setup_only=False):
+    # PyGObject can initialize GDK at import time. Limit backend selection
+    # to this initialization, without changing Plezy or other child processes.
+    previous = os.environ.get("GDK_BACKEND")
+    os.environ["GDK_BACKEND"] = "wayland"
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+        if setup_only:
+            # Installing an entry requires the bindings, not a display or input seat.
+            return
+        from gi.repository import Gdk, GLib, Gtk
+        GLib.set_prgname(ID)
+        GLib.set_application_name(NAME)
+        display = Gdk.Display.get_default()
+    except (ImportError, ValueError) as error:
+        raise ValueError("Native Wayland needs Python with GTK 3. On Ubuntu install python3-gi and "
+                         "gir1.2-gtk-3.0 and use the system Python.") from error
+    finally:
+        if previous is None:
+            os.environ.pop("GDK_BACKEND", None)
+        else:
+            os.environ["GDK_BACKEND"] = previous
+    if display is None or display.__gtype__.name != "GdkWaylandDisplay":
+        raise ValueError("Could not connect to Wayland. Start Companion from your Wayland desktop "
+                         "and check WAYLAND_DISPLAY and XDG_RUNTIME_DIR.")
+
+
 def main(args):
     if sys.version_info < (3, 10):
-        raise ValueError("Install Python 3.10 or newer with python3-tk.")
+        raise ValueError("Install Python 3.10 or newer.")
     sys.path.insert(0, str(APP))
     if args == ["--remove-menu"]:
         return menu(remove=True)
@@ -120,6 +164,12 @@ def main(args):
             raise ValueError("Choose a favorite from 1 to 6.")
         send_shortcut(FAVORITE_COUNT + 1 if len(args) == 1 else int(args[1]))
         return
+    if use_wayland():
+        load_wayland(setup_only=args == ["--setup"])
+        if args == ["--setup"]:
+            return menu()
+        import wayland_editor
+        return wayland_editor.main(args)
     try:
         tk = load_tk()
     except (ImportError, OSError):
@@ -135,8 +185,8 @@ def main(args):
     try:
         editor.main()
     except tk.TclError as error:
-        raise ValueError("Check the display and your Python installation. Standard Linux Tk needs X11 "
-                         "or XWayland. For native Wayland, use Python built with Wayland Tk.") from error
+        raise ValueError("Check your X11 display and Python Tk installation. On Wayland, use "
+                         "JAM_PLEZY_UI=wayland with GTK 3 and python3-gi.") from error
 
 
 if __name__ == "__main__":
