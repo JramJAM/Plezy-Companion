@@ -851,12 +851,16 @@ class Editor(EditorCore, PlaybackController):
             for name, icon in (("config", "monitor"), ("file", "file"), ("favorite", "star")):
                 ink = colors.favorite if name == "favorite" else colors.panel_muted
                 image = self.preset_icons[name] = workbench.symbol(tree, icon, size, ink, colors.panel)
-                # Let the alternate and selected row backgrounds show through.
+                # Let alternate row backgrounds show through.
                 for y, pixels in enumerate(workbench.line_mask(icon, size)):
                     for x, coverage in enumerate(pixels):
                         if not coverage:
                             image.transparency_set(x, y, True)
                 tree.tag_configure(name, image=image)
+                selected = "selected_" + name
+                self.preset_icons[selected] = workbench.symbol(
+                    tree, icon, size, colors.highlight_text, colors.highlight)
+                tree.tag_configure(selected, image=self.preset_icons[selected])
 
     def draw_list(self):
         active = self.active_index()
@@ -901,6 +905,8 @@ class Editor(EditorCore, PlaybackController):
                     previous_group = group
             marker = "● Active" if row == active else ""
             icon = "config" if row == "current" else "favorite" if row in favorites else "file"
+            if row == self.row:
+                icon = "selected_" + icon
             tags = [icon, "odd" if index % 2 else "even"]
             if row == active:
                 tags.insert(0, "playing")

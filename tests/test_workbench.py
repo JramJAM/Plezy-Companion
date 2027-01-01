@@ -168,6 +168,7 @@ class WorkbenchTests(unittest.TestCase):
         tree = e.preset_tree
         self.root.update()
         self.assertEqual(tree.get_children(), ("current", "Favorites", "1", "Other presets", "0"))
+        self.assertTrue(tree.tag_has("selected_favorite", "1"))
         self.assertEqual(e.active_index(), 0)
         tree.focus_force()
         self.root.update()
@@ -175,6 +176,7 @@ class WorkbenchTests(unittest.TestCase):
             tree.event_generate(f"<{key}>")
             self.root.update()
             self.assertEqual(e.row, expected)
+            self.assertEqual(tree.tag_has("selected_favorite", "1"), expected == 1)
         e.filter.set("second")
         self.assertEqual(tree.get_children(), ("1",))
         self.assertEqual(e.active_index(), 0)
