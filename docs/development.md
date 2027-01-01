@@ -72,7 +72,7 @@ The Windows launcher returns before the editor closes. Fixture mode uses its own
 
 Check create, duplicate, edit, apply, delete, favorites, both switcher modes, A/B and key recording. Verify that drafts survive navigation and live style changes. Use the synthetic playback tests for idle, playing, paused, conflicts and independent overrides. Check that older profiles retain unknown settings across saves and that only supported startup options take effect.
 
-Capture only the running program with synthetic content. Inspect every pixel area for private information, exclude metadata, place reviewed PNGs in docs/screenshots and embed them in the root README. After visual review, updating the exact SHA-256 entries also requires an authorized coordinated update of the shared Linux scanner pin. Until then retain new captures separately. Review the guard diff, reinstall it and rerun both suites.
+Capture only the running program with synthetic content. Inspect every pixel area for private information, exclude metadata, place reviewed PNGs in docs/screenshots and embed them in the root README. After visual review, updating the exact SHA-256 entries also requires an authorized coordinated update of the Linux scanner pin in AGENTS.md and renewed local approval. Until then retain new captures separately. Review the guard diff, reinstall it and rerun both suites.
 
 ## Check Auto Shaders
 
