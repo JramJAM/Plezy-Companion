@@ -22,17 +22,29 @@ MODULES = {
 }
 
 
-def split_page(page, editor, left, right):
+def inspector_panes(editor, page, *, stack_at=0, fraction=.32):
+    """Give the workspace the spare width and preserve the inspector's natural minimum."""
+    app, colors = editor.appearance, editor.colors
+    area = app.make(tk.Frame, page, bg=colors.bg)
+    rule = app.make(tk.Frame, page, bg=colors.rule, width=1, height=1)
+    form = app.make(tk.Frame, page, bg=colors.panel, padx=16, pady=16)
+    page.columnconfigure(0, weight=1)
     page.rowconfigure(0, weight=1)
-    panes = []
-    for column, weight in ((0, left), (2, right)):
-        page.columnconfigure(column, weight=weight, uniform="panes")
-        pane = editor.appearance.make(tk.Frame, page, bg=editor.colors.bg)
-        pane.grid(row=0, column=column, sticky="nsew")
-        panes.append(pane)
-    editor.appearance.make(tk.Frame, page, bg=editor.colors.rule, width=1).grid(
-        row=0, column=1, sticky="ns", padx=16)
-    return panes
+    area.grid(row=0, column=0, sticky="nsew")
+
+    def layout(event=None):
+        # Measure the viewport, not the scrolling page, so a large text setting
+        # cannot force the inspector to grow with its own size request.
+        width = editor.viewport.shell.winfo_width()
+        stacked = width < stack_at * app.typeface().metrics("linespace")
+        page.columnconfigure(2, minsize=0 if stacked else round(width * fraction))
+        rule.grid(row=1 if stacked else 0, column=0 if stacked else 1, sticky="nsew")
+        form.grid(row=2 if stacked else 0, column=0 if stacked else 2, sticky="nsew")
+
+    editor.viewport.shell.bind("<Configure>", layout, add="+")
+    app.root.bind("<<AppearanceChanged>>", layout, add="+")
+    layout()
+    return area, form
 
 
 def configure_styles(app, colors=None):
@@ -54,7 +66,8 @@ def configure_styles(app, colors=None):
                   background=[("disabled", bg), ("pressed", c.pressed), ("active", c.select)],
                   focuscolor=[("pressed", c.pressed_text), ("active", c.selected)])
     style.configure("Tab.Flat.TButton", padding=(12, 8))
-    style.configure("Current.Tab.Flat.TButton", font=app.typeface(bold=True))
+    style.configure("Current.Tab.Flat.TButton", font=app.typeface(bold=True),
+                    foreground=c.navigation_edge if contrast(c.navigation_edge, c.navigation) >= 4.5 else c.sidebar_text)
     style.configure("Brand.Appearance.Flat.TButton", font=app.typeface(bold=True), padding=(4, 2))
     style.configure("Status.Pane.TButton", font=app.typeface(9), padding=(2, 1))
     style.configure("Presets.Treeview", background=c.panel, fieldbackground=c.panel,
@@ -325,7 +338,7 @@ class Toolbar:
         summary = e.playback_summary = app.make(tk.Frame, well, bg=c.elevated)
         self.segments = []
         self.readout_job = None
-        for i, key in enumerate(("", "Preset", "Shader", "Subtitles")):
+        for i, key in enumerate(("", "Active preset", "Shader", "Subtitles")):
             group = app.make(tk.Frame, summary, bg=c.elevated)
             if i:
                 app.make(tk.Frame, group, bg=c.rule, width=1).pack(side="left", fill="y", pady=3, padx=16)

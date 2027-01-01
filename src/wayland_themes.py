@@ -32,7 +32,7 @@ def _provider(css):
 _CUSTOM = """
 .background, headerbar, toolbar, notebook > header, stack, viewport {
     background: %(bg)s; color: %(text)s; }
-list, menu, popover, notebook, treeview.view, .view {
+list, menu, popover, notebook, treeview.view, .view, .companion-panel {
     background: %(panel)s; color: %(text)s; }
 row:nth-child(even) { background: %(alternate_row)s; }
 entry, spinbutton, textview text, combo box {
@@ -137,6 +137,11 @@ class ThemesMixin:
             if not contrast:
                 self._install(Gtk.CssProvider.get_named("HighContrast", "dark" if native_dark else None))
         else:
+            self._install(_provider("""
+                .companion-panel { background-color: alpha(currentColor, 0.04); }
+                .modules button { border-radius: 0; }
+                .modules button:checked { border-bottom: 3px solid currentColor; }
+            """))
             if self._active:
                 self._dark = self._active.dark
             if self._dark != native_dark:

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """GTK controls for Companion's playback modules, independent of Tk and X11."""
+from fractions import Fraction
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -11,7 +13,7 @@ from auto_shaders import BANDS, CHOICES, CUTOFFS
 from module_settings import POSITIONS, ShowCatalog, shader_ranges, shader_rules, shader_status, subtitle_details
 from presets import Conflict
 from shows import cached_show_titles
-from wayland_organizer import OrganizerView, note
+from wayland_organizer import OrganizerView, heading, note, workspace
 
 
 def column():
@@ -41,8 +43,7 @@ class DialogueControls:
                                   b"#42417e, #bd7797 38%, #ffa977 57%, #74517c 62%, #141b35);"
                                   b"border-radius: 6px; padding: 10px;}")
         self.preview.get_style_context().add_provider(background, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
-        page.add(self.preview)
-        page.add(note("Primary dialogue position"))
+        page.add(heading("Dialogue position"))
         positions = Gtk.Box(spacing=8, homogeneous=True)
         self.positions = {}
         first = None
@@ -55,7 +56,8 @@ class DialogueControls:
             control.connect("toggled", self.redraw)
         page.add(positions)
         size_row = Gtk.Box(spacing=8)
-        size_row.add(Gtk.Label(label="Dialogue size"))
+        page.add(heading("Dialogue size"))
+        size_row.add(Gtk.Label(label="50%"))
         self.size = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 50, 250, 5)
         self.size.set_hexpand(True)
         self.size.set_draw_value(False)
@@ -100,10 +102,10 @@ class ShowLibrary(ShowCatalog):
 
     def __init__(self, editor):
         super().__init__(editor, GLib.timeout_add, GLib.source_remove)
-        self.page = column()
+        main, panel = column(), column()
         self.search = Gtk.SearchEntry(placeholder_text="Search shows…")
         self.search.connect("changed", lambda _: self.refresh())
-        self.page.add(self.search)
+        main.add(self.search)
         self.rows = Gtk.ListStore(str, str, str, str)
         self.tree = Gtk.TreeView(model=self.rows, enable_search=False)
         self.tree.get_accessible().set_name("Shows")
@@ -117,28 +119,33 @@ class ShowLibrary(ShowCatalog):
         self.tree.set_tooltip_column(0)
         viewport = Gtk.ScrolledWindow(min_content_height=180, vexpand=True, shadow_type=Gtk.ShadowType.IN)
         viewport.add(self.tree)
-        self.page.add(viewport)
+        main.add(viewport)
         self.note = note()
-        self.title = note("No show selected")
-        self.page.add(self.note)
-        self.page.add(self.title)
+        self.title = heading("No show selected")
+        main.add(self.note)
+        panel.add(self.title)
+        panel.add(Gtk.Separator())
+        panel.add(heading("Picture preset"))
         self.preset = Gtk.ComboBoxText(hexpand=True)
         self.preset.get_accessible().set_name("Show preset")
         self.preset.get_cells()[0].set_property("ellipsize", Pango.EllipsizeMode.END)
         self.preset_save = button("Save preset", lambda: self.save("preset"), True)
         self.preset_clear = button("Clear preset", lambda: self.save("preset", True))
         row = Gtk.Box(spacing=8)
-        row.add(self.preset)
+        panel.add(self.preset)
         row.add(self.preset_clear)
         row.add(self.preset_save)
-        self.page.add(row)
-        self.dialogue = DialogueControls(self.page, compact=True)
+        panel.add(row)
+        panel.add(Gtk.Separator())
+        self.dialogue = DialogueControls(panel, compact=True)
         self.subtitle_save = button("Save subtitles", lambda: self.save("subtitles"), True)
         self.subtitle_clear = button("Clear subtitles", lambda: self.save("subtitles", True))
         row = Gtk.Box(spacing=8, halign=Gtk.Align.END)
         row.add(self.subtitle_clear)
         row.add(self.subtitle_save)
-        self.page.add(row)
+        panel.add(row)
+        panel.add(self.dialogue.preview)
+        self.page = workspace(main, panel)
         self.selection = self.tree.get_selection()
         self.selection.set_mode(Gtk.SelectionMode.BROWSE)
         self.handler = self.selection.connect("changed", self.load_selection)
@@ -216,31 +223,37 @@ class ShowLibrary(ShowCatalog):
 class ShaderView:
     def __init__(self, editor):
         self.editor = editor
-        self.page = column()
+        main, panel = column(), column()
         saved = editor.store.auto_shaders
         self.toggle = Gtk.CheckButton(label="Enable Auto Shaders")
         self.toggle.connect("toggled", self.switch)
-        self.page.add(self.toggle)
+        header = Gtk.Box(spacing=8)
+        header.add(heading("Shader rules"))
+        header.add(self.toggle)
+        main.add(header)
+        panel.add(heading("Bitrate cutoffs"))
         fields = Gtk.Grid(column_spacing=12, row_spacing=6)
         self.cutoffs = []
-        for col, (key, name) in enumerate(zip(CUTOFFS, ("Low limit", "Medium limit", "High limit"))):
+        for row, (key, name) in enumerate(zip(CUTOFFS, ("Low limit", "Medium limit", "High limit"))):
             field = Gtk.Entry(width_chars=7, text=str(saved[key]), hexpand=True)
             field.get_accessible().set_name(name + " in Mbps")
             field.connect("activate", lambda _: self.save())
             self.cutoffs.append(field)
-            fields.attach(Gtk.Label(label=name + " (Mbps)", xalign=0), col, 0, 1, 1)
-            fields.attach(field, col, 1, 1, 1)
-        fields.attach(button("Save cutoffs", self.save, True), 3, 1, 1, 1)
-        self.page.add(fields)
-        self.page.add(Gtk.Separator())
-        table = Gtk.Grid(column_spacing=16, row_spacing=8)
-        for index, heading in enumerate(("Band", "Average bitrate", "Shader preset")):
-            table.attach(Gtk.Label(label=heading, xalign=0), index, 0, 1, 1)
+            fields.attach(Gtk.Label(label=name, xalign=0), 0, row, 1, 1)
+            fields.attach(field, 1, row, 1, 1)
+            fields.attach(Gtk.Label(label="Mbps"), 2, row, 1, 1)
+        panel.add(fields)
+        panel.add(button("Save cutoffs", self.save, True))
+        main.add(Gtk.Separator())
+        table = Gtk.Grid(column_spacing=16, row_spacing=18)
+        for index, title in enumerate(("Band", "Average bitrate", "Shader preset")):
+            table.attach(heading(title), index, 0, 1, 1)
         self.titles, self.ranges, self.pickers = {}, {}, {}
         for row, (key, name) in enumerate(BANDS.items(), 1):
             self.titles[key] = Gtk.Label(label=name, xalign=0)
             self.ranges[key] = note()
             picker = Gtk.ComboBoxText(hexpand=True)
+            picker.get_cells()[0].set_property("ellipsize", Pango.EllipsizeMode.END)
             picker.get_accessible().set_name(name + " shader preset")
             for choice in CHOICES:
                 picker.append_text(choice)
@@ -249,21 +262,31 @@ class ShaderView:
             table.attach(self.titles[key], 0, row, 1, 1)
             table.attach(self.ranges[key], 1, row, 1, 1)
             table.attach(picker, 2, row, 1, 1)
-        self.page.add(table)
-        self.page.add(note("Shader choices save automatically and apply to the next video. "
-                           "Choose Off to remove processing or Keep Plezy setting to leave it alone."))
-        self.page.add(Gtk.Separator())
+        main.add(table)
+        main.add(Gtk.Separator())
         self.status = note()
-        self.page.add(self.status)
-        self.page.add(Gtk.Separator())
-        self.page.add(note("Plezy’s remembered shader can conflict with Auto Shaders. In Plezy, choose "
-                           "Settings → Video Playback → Remember Player Changes → Shader Preset → Don’t save. "
-                           "Close Plezy before changing that preference here."))
+        main.add(self.status)
+        self.meter = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, .01)
+        self.meter.set_draw_value(False)
+        self.meter.set_can_focus(False)
+        self.meter.set_sensitive(False)
+        self.meter.set_no_show_all(True)
+        self.meter.get_accessible().set_name("Current bitrate relative to cutoffs")
+        self.scale_key = None
+        main.add(self.meter)
+        main.add(note("Shader choices save automatically and apply to the next video. "
+                      "Choose Off to remove processing or Keep Plezy setting to leave it alone."))
+        panel.add(Gtk.Separator())
+        panel.add(heading("Shader preference"))
+        panel.add(note("Plezy’s remembered shader can conflict with Auto Shaders. In Plezy, choose "
+                       "Settings → Video Playback → Remember Player Changes → Shader Preset → Don’t save. "
+                       "Close Plezy before changing that preference here."))
         self.stop_saving = button("Set Plezy to Don’t save", self.stop_remembering)
         self.stop_saving.set_halign(Gtk.Align.START)
-        self.page.add(self.stop_saving)
-        self.page.add(note("Companion applies a shader once per video. The in-player shader selector may "
-                           "show a different preset or Off. Later changes in Plezy take priority."))
+        panel.add(self.stop_saving)
+        panel.add(note("Companion applies a shader once per video. The in-player shader selector may "
+                       "show a different preset or Off. Later changes in Plezy take priority."))
+        self.page = workspace(main, panel)
 
     def stop_remembering(self):
         try:
@@ -294,7 +317,7 @@ class ShaderView:
                                  (field.get_text() for field in self.cutoffs))
         except ValueError:
             self.refresh()
-            self.editor.error_dialog("Enter three positive numbers in increasing order from left to right.")
+            self.editor.error_dialog("Enter three positive numbers in increasing order from low to high.")
             return
         self.persist(rules)
 
@@ -314,6 +337,19 @@ class ShaderView:
         live = all(self.editor.player.enabled(doc["active"]) for doc in (self.editor.store.disk, self.editor.document))
         text, active = shader_status(self.editor, saved["enabled"], live)
         self.status.set_text("Current playback   ·   " + text)
+        rate = self.editor.shader_rate if active else None
+        self.meter.set_visible(rate is not None)
+        if rate is not None:
+            limits = tuple(saved[key] for key in CUTOFFS)
+            # Normalize before crossing GTK's double boundary. Older profiles can
+            # have a derived upper cutoff outside the finite float range.
+            maximum = max(Fraction(limits[-1]) * 4 / 3, Fraction(rate))
+            if self.scale_key != (limits, maximum):
+                self.meter.clear_marks()
+                for limit in limits:
+                    self.meter.add_mark(float(Fraction(limit) / maximum), Gtk.PositionType.BOTTOM, str(limit))
+                self.scale_key = limits, maximum
+            self.meter.set_value(float(Fraction(rate) / maximum))
         for band, limits in zip(BANDS, shader_ranges(saved)):
             self.titles[band].set_text(BANDS[band] + ("   ✓" if band == active else ""))
             self.ranges[band].set_text(limits)
@@ -328,15 +364,18 @@ class ModulesMixin:
         self.subtitle_context = None
         self.subtitle_summary = ""
         self.library_visible = False
-        page = column()
-        page.add(note("Subtitle preview   ·   Sample scene"))
+        preview, page = column(), column()
+        preview.add(heading("Subtitle preview   ·   Sample scene"))
         self.dialogue = DialogueControls(page)
+        self.dialogue.preview.set_vexpand(True)
+        preview.add(self.dialogue.preview)
         page.add(Gtk.Separator())
         self.global_override = Gtk.CheckButton(label="Global Override")
         self.global_override.connect("toggled", self._global_changed)
         scope = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
         scope.get_accessible().set_name("Scope divider")
         self.subtitle_status, self.subtitle_saved, self.subtitle_hint = note(), note(), note()
+        self.subtitle_status.set_max_width_chars(14)
         scope_details = column()
         scope_details.add(Gtk.Label(label="Scope", xalign=0))
         scope_details.add(self.subtitle_status)
@@ -348,14 +387,14 @@ class ModulesMixin:
         page.add(scope)
         for label in (self.subtitle_saved, self.subtitle_hint):
             page.add(label)
-        actions = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, vexpand=True, valign=Gtk.Align.END)
         self.subtitle_reset = button("Use player settings", lambda: self.save_subtitles(True))
         self.subtitle_save = button("Apply", self.save_subtitles, True)
-        actions.add(self.subtitle_reset)
         actions.add(self.subtitle_save)
+        actions.add(self.subtitle_reset)
         page.add(actions)
-        return {"Subtitle Control": page, "Screenshot Sorter": self.organizer.page,
-                "Auto Shaders": self.shader_view.page, "Per-Show Settings": self.show_library.page}
+        return {"Auto Shaders": self.shader_view.page, "Subtitle Control": workspace(preview, page),
+                "Per-Show Settings": self.show_library.page, "Screenshot Sorter": self.organizer.page}
 
     def _fit_scope(self, scope, *_):
         width = self.store.scope_width or 0

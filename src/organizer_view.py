@@ -8,7 +8,7 @@ from tkinter import filedialog, ttk
 
 from desktop import open_folder
 from organizer import WatchController
-from workbench import icon
+from workbench import icon, inspector_panes
 import theme_dialogs
 
 
@@ -35,22 +35,29 @@ class OrganizerView(WatchController):
     def build(self, page):
         editor = self.editor
         app, c = editor.appearance, editor.colors
-        body = app.make(tk.Frame, page, bg=c.bg)
-        body.pack(fill="x")
-
-        def pane(column, weight):
-            body.columnconfigure(column, weight=weight, uniform="sorter")
-            border = app.make(tk.Frame, body, bg=c.rule, padx=1, pady=1)
-            border.grid(row=0, column=column, sticky="nsew")
-            panel = app.make(tk.Frame, border, bg=c.panel, padx=16, pady=16)
-            panel.pack(fill="both", expand=True)
-            return panel
-
-        body.columnconfigure(1, minsize=18)
-        settings = pane(0, 3)
-        preview = pane(2, 2)
-        editor.label(settings, "Move screenshots to", bg=c.panel, size=11, bold=True).pack(anchor="w")
-        row = app.make(tk.Frame, settings, bg=c.panel)
+        body, preview = inspector_panes(editor, page, stack_at=45)
+        header = app.make(tk.Frame, body, bg=c.bg)
+        header.pack(fill="x", padx=16, pady=12)
+        editor.label(header, "Screenshot watching", size=11, bold=True).pack(side="left")
+        self.toggle = ttk.Button(header, style="Use.Accent.TButton", command=self.toggle_watch)
+        icon(self.toggle, app, "live")
+        self.toggle.pack(side="right")
+        self.status = editor.label(header, "", color=c.muted)
+        self.status.pack(side="right", padx=16)
+        app.make(tk.Frame, body, bg=c.rule, height=1).pack(fill="x")
+        settings = app.make(tk.Frame, body, bg=c.bg, padx=20, pady=20)
+        settings.pack(fill="x")
+        editor.label(settings, "Plezy screenshot folder", bold=True).pack(anchor="w")
+        self.source = self.note(settings, "Detected automatically while watching.", surface=c.bg,
+                                symbol="folder", gap=16)
+        option = "start_screenshot_watching"
+        self.startup = ttk.Checkbutton(settings, text="Start screenshot watching when Plezy launches",
+                                       style="App.TCheckbutton", variable=editor.launch_vars[option],
+                                       command=lambda: editor.save_launch_option(option))
+        self.startup.pack(anchor="w", pady=(16, 0))
+        app.make(tk.Frame, settings, bg=c.rule, height=1).pack(fill="x", pady=20)
+        editor.label(settings, "Move screenshots to", bold=True).pack(anchor="w")
+        row = app.make(tk.Frame, settings, bg=c.bg)
         row.pack(fill="x", pady=(16, 0))
         entry = ttk.Entry(row, textvariable=self.destination, width=12)
         entry.pack(side="left", expand=True, fill="both")
@@ -61,33 +68,14 @@ class OrganizerView(WatchController):
         self.open_button.pack(side="left")
         self.controls.extend((entry, self.browse_button))
         self.note(settings, "Only new JPEG, PNG and WebP files confirmed by Plezy move. "
-                  "Older screenshots stay where they are.", gap=16)
-
-        app.make(tk.Frame, settings, bg=c.rule, height=1).pack(fill="x", pady=16)
-        editor.label(settings, "Plezy screenshot folder", bg=c.panel, size=11, bold=True).pack(anchor="w")
-        self.source = self.note(settings, "Detected automatically while watching.", color=c.caption,
-                                symbol="folder", gap=16)
-        option = "start_screenshot_watching"
-        self.startup = ttk.Checkbutton(settings, text="Start screenshot watching when Plezy launches",
-                                       style="Panel.TCheckbutton", variable=editor.launch_vars[option],
-                                       command=lambda: editor.save_launch_option(option))
-        self.startup.pack(anchor="w", pady=(16, 0))
-
-        app.make(tk.Frame, settings, bg=c.rule, height=1).pack(fill="x", pady=16)
-        row = app.make(tk.Frame, settings, bg=c.panel)
-        row.pack(fill="x")
-        self.status = editor.label(row, "", bg=c.panel, size=11, bold=True)
-        icon(self.status, app, "live")
-        self.status.pack(side="left", padx=(0, 8))
-        self.toggle = ttk.Button(row, style="Use.Accent.TButton", command=self.toggle_watch)
-        icon(self.toggle, app, "live")
-        self.toggle.pack(side="right")
-        self.detail = self.note(settings, "", gap=8)
+                  "Older screenshots stay where they are.", gap=16, surface=c.bg)
+        self.detail = self.note(settings, "", gap=8, surface=c.bg)
         self.warning = self.note(settings, "Files move to the destination. No copy stays in the source folder.",
-                                 color=c.warn, gap=16, symbol="warn")
+                                 color=c.warn, gap=16, symbol="warn", surface=c.bg)
 
         editor.label(preview, "Destination preview", bg=c.panel, size=11, bold=True).pack(anchor="w")
-        self.note(preview, "Example folders for confirmed captures", gap=16)
+        app.make(tk.Frame, preview, bg=c.rule, height=1).pack(fill="x", pady=(16, 0))
+        self.note(preview, "Example folders for confirmed captures", gap=16, color=c.panel_muted)
         tree = app.make(tk.Frame, preview, bg=c.input, padx=16, pady=14)
         tree.pack(fill="x", pady=(16, 0))
         self.preview_root = self.note(tree, "", surface=c.input, color=c.input_text, symbol="folder")
@@ -96,9 +84,9 @@ class OrganizerView(WatchController):
         app.make(tk.Frame, children, bg=c.input_border, width=1).pack(side="left", fill="y", padx=(0, 16))
         for index, title in enumerate(("Garden Club", "Northern Skies", "Unsorted")):
             self.note(children, title, color=c.input_text, surface=c.input, symbol="folder",
-                      gap=4 if index else 0)
+                      gap=14 if index else 0)
         self.note(preview, "Unknown shows go to Unsorted. If a name is already taken, a number keeps both files.",
-                  gap=16)
+                  gap=16, color=c.panel_muted)
         self.destination.trace_add("write", self.update_destination)
         self.update_destination()
 
@@ -134,9 +122,9 @@ class OrganizerView(WatchController):
     def show(self, status, detail, role="information"):
         app = self.editor.appearance
         if role == "information" and self.watch is None:
-            app.configure(self.status, text=status, bg=app.colors.panel, fg=app.colors.caption)
+            app.configure(self.status, text=status, bg=app.colors.bg, fg=app.colors.muted)
         else:
-            app.configure_status(self.status, status, role, panel=True)
+            app.configure_status(self.status, status, role)
         self.detail.configure(text=detail)
         if detail and not self.detail.winfo_manager():
             self.detail.pack(fill="x", pady=(8, 0), before=self.warning)

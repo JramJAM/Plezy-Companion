@@ -28,6 +28,7 @@ class PlaybackController:
         self.requested_preset = self.playback_preset = None
         self.video_title = self.playback_shader = None
         self.shader_readout = (self.player.shaders.status, None)
+        self.shader_rate = None
         self.live_status = ("off", ())
         self.live_query = None
         self.live_started = self.video_sample = 0
@@ -183,6 +184,7 @@ class PlaybackController:
                 shaders = self.player.shaders
                 self.playback_shader = shaders.confirmed_name if active else None
                 self.shader_readout = (shaders.status, shaders.band)
+                self.shader_rate = shaders.rate
                 self.video_title = self.player.media_title if active else None
                 self.video_sample = self.live_started if active else 0
                 if video != self.playing_video:

@@ -160,12 +160,13 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
         self.stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False, vexpand=True)
         self.pages = {"Conf Control": self.build_config(), **self.build_modules()}
         for title, page in self.pages.items():
-            page.set_border_width(14)
+            page.set_border_width(8)
             self.stack.add_titled(scrolled(page), title, title)
         self.stack.connect("notify::visible-child-name",
                            lambda stack, _: self.module_opened(stack.get_visible_child_name()))
         self.wide_width = 950
-        self.navigation = Gtk.StackSwitcher(stack=self.stack, halign=Gtk.Align.CENTER)
+        self.navigation = Gtk.StackSwitcher(stack=self.stack, halign=Gtk.Align.START, homogeneous=False)
+        self.navigation.get_style_context().add_class("modules")
         self.compact = Gtk.ComboBoxText()
         for title in self.pages:
             self.compact.append(title, title)
@@ -177,7 +178,6 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
         self.live.connect("clicked", self.toggle_live)
         self.launch_button = button("Launch Plezy", self.open_plezy)
         self.launch_button.set_sensitive(not self.fixture)
-        self.launch_button.get_style_context().add_class("suggested-action")
         self.switch_button = button("Floating switcher", self.open_switcher)
         self.more = Gtk.MenuButton(image=Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON),
                                    tooltip_text="Tools and help")
@@ -206,10 +206,12 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
         self.save_state = readout()
         self.keys = Gtk.Label(label="Ctrl+S   Save      Ctrl+Enter   Apply")
         self.keys.get_style_context().add_class("dim-label")
-        top = column(toolbar, self.navigation, line(self.live_status_label, self.live, button("Reload", self.reload)))
+        tabs = line(self.navigation, Gtk.Box(hexpand=True), self.live)
+        top = column(toolbar, tabs, Gtk.Separator(), line(self.live_status_label, button("Reload", self.reload)),
+                     spacing=3)
         bottom = line(self.save_state, self.note, self.keys, button("Shortcuts", self.open_shortcuts))
-        top.set_border_width(10)
-        bottom.set_border_width(10)
+        top.set_border_width(6)
+        bottom.set_border_width(6)
         for widget in (self.title, self.switch_button, self.launch_button, self.navigation, self.compact, self.keys):
             widget.set_no_show_all(True)
         self.window.add(column(top, Gtk.Separator(), self.stack, Gtk.Separator(), bottom, spacing=0))
@@ -219,15 +221,18 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
         # Hidden widgets report zero width. Keep the last measured breakpoint
         # to avoid oscillating between tabs and the selector with large text.
         if self.navigation.get_visible():
-            self.wide_width = max(950, self.navigation.get_preferred_width().natural_width + 24)
+            self.wide_width = max(950, self.navigation.get_preferred_width().natural_width
+                                  + self.live.get_preferred_width().natural_width + 36)
         wide = allocation.width >= self.wide_width
         for widget in (self.title, self.switch_button, self.launch_button, self.navigation, self.keys):
             widget.set_visible(wide)
         self.compact.set_visible(not wide)
         self.side.set_visible(not self.expand.get_active())
-        self.reference.set_visible(allocation.width >= 1120 and not self.expand.get_active())
-        self.config_body.set_orientation(Gtk.Orientation.HORIZONTAL if allocation.width >= 760
-                                         else Gtk.Orientation.VERTICAL)
+        self.inspector.set_visible(not self.expand.get_active())
+        self.reference.set_visible(allocation.width >= 1320 and not self.expand.get_active())
+        for page in self.pages.values():
+            page.set_orientation(Gtk.Orientation.HORIZONTAL if allocation.width >= 900
+                                 else Gtk.Orientation.VERTICAL)
 
     def expand_editor(self, toggle):
         toggle.set_label("Restore panels" if toggle.get_active() else "Expand editor")
@@ -261,6 +266,7 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
         self.search.connect("search-changed", lambda _: self.draw_list())
         self.search.connect("stop-search", lambda entry: entry.set_text(""))
         self.library = Gtk.ListBox()
+        self.library.set_header_func(self.preset_header)
         self.library.connect("row-selected", self.on_select)
         self.library.connect("row-activated", self.on_activate)
         self.library.set_activate_on_single_click(False)
@@ -277,14 +283,15 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
             picker.get_accessible().set_name("Default preset" if label == "Default" else "Preset " + label)
             picker.connect("changed", self.change_choice, label)
             self.inputs[label] = picker
-            options.attach(Gtk.Label(label=label, xalign=0), 0, number, 1, 1)
-            options.attach(picker, 1, number, 1, 1)
+            if number:
+                options.attach(Gtk.Label(label=label, xalign=0), 0, number - 1, 1, 1)
+                options.attach(picker, 1, number - 1, 1, 1)
         self.compare = button("Switch A/B", self.toggle_comparison)
-        self.side = column(self.search, scrolled(self.library, 225, 160),
-                           line(button("New preset", self.add), button("Duplicate", self.duplicate)),
-                           line(self.favorite, self.delete_button), Gtk.Separator(), self.override, options,
-                           line(self.compare, button("A/B key…", self.open_comparison_key)))
-        self.side.get_children()[1].set_vexpand(True)
+        listing = scrolled(self.library, 205, 160)
+        listing.set_vexpand(True)
+        self.side = column(line(Gtk.Label(label="Presets", xalign=0, hexpand=True), button("+ New", self.add)),
+                           self.search, listing, self.favorite,
+                           line(button("Duplicate", self.duplicate), self.delete_button))
         self.side.set_hexpand(False)
         self.side.show_all()
         self.side.set_no_show_all(True)
@@ -309,14 +316,15 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
         self.count = Gtk.Label()
         source = config_pane(self.config, 260)
         source.set_vexpand(True)
-        files = line(column(line(Gtk.Label(label="mpv.conf"), self.count), source), self.reference)
+        files = line(column(line(Gtk.Label(label="mpv.conf", xalign=0, hexpand=True), self.count,
+                                 self.expand), source), self.reference)
         files.set_homogeneous(True)
         files.set_vexpand(True)
         self.deband = Gtk.CheckButton(label="Deband")
         self.deband.connect("clicked", self.toggle_deband)
         self.deband_values = {}
         self.deband_options = {}
-        fields = Gtk.Grid(column_spacing=10, row_spacing=6, column_homogeneous=True)
+        fields = Gtk.Grid(column_spacing=8, row_spacing=6)
         for number, (key, (label, low, high)) in enumerate(DEBAND_FIELDS.items()):
             entry = Gtk.Entry(width_chars=6, tooltip_text=f"{label} ({low}–{high})")
             entry.get_accessible().set_name(label)
@@ -324,16 +332,27 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
             entry.connect("activate", lambda _: self.commit_fields())
             entry.connect("focus-out-event", self.field_blur)
             self.deband_values[key] = entry
-            fields.attach(column(Gtk.Label(label=label, xalign=0), entry, spacing=3), number, 0, 1, 1)
+            fields.attach(Gtk.Label(label=label, xalign=0, hexpand=True), 0, number, 1, 1)
+            fields.attach(Gtk.Label(label=f"{low}–{high}", xalign=1), 1, number, 1, 1)
+            fields.attach(entry, 2, number, 1, 1)
         self.scope = readout()
         self.save_button = button("Save preset", self.save)
         self.apply_button = button("Use preset", lambda: self.save(True))
         self.apply_button.get_style_context().add_class("suggested-action")
-        center = column(line(self.name, self.expand), files, line(self.deband, Gtk.Label(label=DEBAND_HINT)),
-                        fields, line(self.scope, self.save_button, self.apply_button), spacing=12)
+        center = column(line(self.name, self.save_button, self.apply_button), files, self.scope)
         center.set_hexpand(True)
-        self.config_body = line(self.side, center)
-        self.config_body.set_spacing(16)
+        self.inspector = column(Gtk.Label(label="Playback settings", xalign=0),
+                                Gtk.Label(label="Default preset", xalign=0), self.inputs["Default"],
+                                self.override, Gtk.Separator(), self.deband, fields,
+                                Gtk.Label(label=DEBAND_HINT, xalign=0), Gtk.Separator(),
+                                line(Gtk.Label(label="A/B Toggle", xalign=0, hexpand=True),
+                                     button("A/B key…", self.open_comparison_key)), options, self.compare)
+        self.inspector.show_all()
+        self.inspector.set_no_show_all(True)
+        for panel in (self.inspector, self.side):
+            panel.set_border_width(6)
+            panel.get_style_context().add_class("companion-panel")
+        self.config_body = line(self.side, center, self.inspector)
         return self.config_body
 
     def key_press(self, window, event):
@@ -465,10 +484,19 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
         self.apply_button.set_label("Apply configuration" if row == "current" else "Use preset")
         self.refresh()
 
+    @staticmethod
+    def preset_header(row, previous):
+        if row.group and (previous is None or previous.group != row.group):
+            header = Gtk.Label(label=row.group, xalign=0, margin=6)
+            header.get_style_context().add_class("dim-label")
+            row.set_header(header)
+        else:
+            row.set_header(None)
+
     def draw_list(self):
         names = tuple(preset["name"] for preset in self.document["presets"])
         active = self.active_index()
-        favorites = set(self.favorite_rows.values())
+        favorites = tuple(self.favorite_rows.values())
         query = self.search.get_text().strip().casefold()
         key = (names, active, favorites, query, self.row == "new")
         self.selecting = True
@@ -478,7 +506,9 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
             self.list_key = key
             for child in self.library.get_children():
                 child.destroy()
-            rows = [("current", "Current configuration"), *enumerate(names)]
+            rows = [("current", "Current configuration")]
+            rows.extend((i, names[i]) for i in favorites)
+            rows.extend((i, name) for i, name in enumerate(names) if i not in favorites)
             if self.row == "new":
                 rows.append(("new", "New preset"))
             for index, name in rows:
@@ -489,8 +519,11 @@ class WaylandEditor(EditorCore, PlaybackMixin, ModulesMixin, ThemesMixin):
                 label = readout()
                 label.set_text(name)
                 label.set_tooltip_text(name)
-                marks = ("★  " if index in favorites else "") + ("● Active" if index == active else "")
-                content = line(label, Gtk.Label(label=marks))
+                item.group = None
+                if isinstance(index, int):
+                    item.group = "FAVORITES" if index in favorites else "OTHER PRESETS" if favorites else "PRESETS"
+                content = line(Gtk.Label(label="★" if index in favorites else ""), label,
+                               Gtk.Label(label="● Active" if index == active else ""))
                 content.set_border_width(6)
                 item.add(content)
                 self.library.add(item)

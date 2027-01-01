@@ -260,19 +260,12 @@ class Editor(EditorCore, PlaybackController):
         self.content = content = self.appearance.make(tk.Frame, self.viewport.body, bg=c.bg)
         self.pages = {name: self.appearance.make(tk.Frame, content, bg=c.bg)
                       for name in ("Select Module", *workbench.MODULES)}
-        self.page_tools = {}
-        self.titles = {}
-        for name, page in self.pages.items():
-            if name == "Conf Control":
-                continue
-            header = self.appearance.make(tk.Frame, page, bg=c.bg)
-            header.pack(fill="x", pady=(0, 12))
-            title = self.titles[name] = self.label(header, name, size=14, bold=True)
-            workbench.icon(title, self.appearance, "home" if name == "Select Module" else name)
-            title.pack(side="left")
-            tools = self.page_tools[name] = self.appearance.make(tk.Frame, header, bg=c.bg)
-            tools.pack(side="right")
-            self.appearance.make(tk.Frame, page, height=1, bg=c.rule).pack(fill="x", pady=(0, 14))
+        home = self.pages["Select Module"]
+        title = self.label(home, "Select Module", size=14, bold=True)
+        self.titles = {"Select Module": title}
+        workbench.icon(title, self.appearance, "home")
+        title.pack(anchor="w", pady=(0, 12))
+        self.appearance.make(tk.Frame, home, height=1, bg=c.rule).pack(fill="x", pady=(0, 14))
         content.pack(fill="both", expand=True)
         workbench.build_home(self, self.pages["Select Module"])
         self.build_configuration(self.pages["Conf Control"])
@@ -286,9 +279,6 @@ class Editor(EditorCore, PlaybackController):
         self.organizer = OrganizerView(self, module_body("Screenshot Sorter"))
         self.shader_view = ShaderView(self, module_body("Auto Shaders"))
         self.show_library = ShowLibrary(module_body("Per-Show Settings"), self)
-        count = self.label(self.page_tools["Per-Show Settings"], "", color=c.muted, size=9)
-        count.configure(textvariable=self.show_library.count)
-        count.pack()
         self.open_page("Conf Control")
         root.bind("<Control-s>", lambda _: self.page == "Conf Control" and self.save())
         root.bind("<Control-Return>", lambda _: self.page == "Conf Control" and self.save(activate=True))
@@ -312,13 +302,15 @@ class Editor(EditorCore, PlaybackController):
                                          color=c.muted, size=9)
         workbench.icon(self.shortcuts_hint, app, "keyboard")
 
-        def resize(event):
-            if event.width > self.shortcuts_hint.winfo_reqwidth() + app.typeface().measure("M") * 35:
-                self.shortcuts_hint.pack(side="right", padx=8)
-            else:
-                self.shortcuts_hint.pack_forget()
+        footer.bind("<Configure>", self.fit_shortcuts)
 
-        footer.bind("<Configure>", resize)
+    def fit_shortcuts(self, event=None):
+        hint = self.shortcuts_hint
+        minimum = hint.winfo_reqwidth() + self.appearance.typeface().measure("M") * 35
+        if getattr(self, "page", None) == "Conf Control" and hint.master.winfo_width() > minimum:
+            hint.pack(side="right", padx=8)
+        else:
+            hint.pack_forget()
 
     def show_shortcuts(self):
         workbench.show_options(self, shortcuts=True)
@@ -355,12 +347,42 @@ class Editor(EditorCore, PlaybackController):
         app, c = self.appearance, self.colors
         top = app.make(tk.Frame, parent, bg=c.bg)
         top.pack(fill="x", pady=(0, 10))
-        self.label(top, "Preset name").pack(side="left", padx=(0, 12))
+        top.columnconfigure(0, weight=1)
+        name_bar = app.make(tk.Frame, top, bg=c.bg)
+        name_bar.grid(row=0, column=0, sticky="ew")
         self.name = tk.StringVar(self.root)
-        self.name_entry = app.make(tk.Entry, top, textvariable=self.name, width=1, bg=c.input, fg=c.input_text,
+        self.name_entry = app.make(tk.Entry, name_bar, textvariable=self.name, width=1, bg=c.input, fg=c.input_text,
                                    insertbackground=c.input_text, relief="flat", font=app.typeface(bold=True),
                                    highlightbackground=c.input_border)
         self.name_entry.pack(side="left", fill="x", expand=True, ipady=3)
+        self.toolbar.tip(self.name_entry, "Preset name")
+        self.favorite_button = ttk.Button(name_bar, text="Add favorite", style="Appearance.Flat.TButton",
+                                          command=self.toggle_favorite)
+        workbench.icon(self.favorite_button, app, "star")
+        self.favorite_button.configure(compound="image")
+        self.favorite_button.pack(side="left", padx=4)
+        self.toolbar.tip(self.favorite_button)
+        actions = app.make(tk.Frame, top, bg=c.bg)
+        actions.grid(row=0, column=1, sticky="e")
+        self.save_button = ttk.Button(actions, text="Save preset", style="Save.TButton", command=self.save)
+        self.apply_button = ttk.Button(actions, text="Use preset", style="Use.Accent.TButton",
+                                       command=lambda: self.save(activate=True))
+        self.apply_button.pack(side="right")
+        self.save_button.pack(side="right", padx=8)
+        workbench.icon(self.save_button, app, "save")
+        workbench.icon(self.apply_button, app, "play")
+
+        def fit_actions(event):
+            minimum = (actions.winfo_reqwidth() + self.favorite_button.winfo_reqwidth()
+                       + app.typeface(bold=True).measure("Current configuration   "))
+            compact = top.winfo_width() < minimum
+            if compact != bool(int(actions.grid_info()["row"])):
+                name_bar.grid_configure(columnspan=2 if compact else 1)
+                actions.grid_configure(row=int(compact), column=0 if compact else 1, columnspan=2 if compact else 1,
+                                       pady=(6 if compact else 0, 0))
+
+        top.bind("<Configure>", fit_actions)
+        actions.bind("<Configure>", fit_actions)
         self.files = files = app.make(tk.Frame, parent, bg=c.bg)
         files.pack(fill="both", expand=True)
         files.columnconfigure((0, 1), weight=1, uniform="sources")
@@ -397,26 +419,17 @@ class Editor(EditorCore, PlaybackController):
             app.make(tk.Frame, group, bg=c.rule, height=1).pack(fill="x")
             hints = app.make(tk.Frame, group, bg=c.panel)
             hints.pack(fill="x", padx=10, pady=4)
-            self.line_count = self.label(hints, "", bg=c.panel, color=c.muted, size=9)
-            self.line_count.pack(side="right")
+            self.line_count = self.label(header, "", bg=c.panel, color=c.muted, size=9)
+            self.line_count.pack(side="right", padx=6)
+            self.scope = self.label(hints, "", bg=c.panel, color=c.muted, size=9)
+            self.scope.configure(width=1, anchor="e")
+            self.scope.pack(side="right", fill="x", expand=True)
+            workbench.icon(self.scope, app, "Per-Show Settings")
             hint = self.code_hint = self.label(hints, "Use option=value and # for comments", bg=c.panel,
                                                 color=c.muted, size=9)
             hint.configure(width=1, anchor="w", justify="left", wraplength=240)
             hint.pack(side="left", fill="x", expand=True)
             hint.bind("<Configure>", lambda ev: hint.configure(wraplength=max(1, ev.width)))
-        actions = app.make(tk.Frame, parent, bg=c.bg)
-        actions.pack(fill="x", pady=(10, 0))
-        self.scope = self.label(actions, "", color=c.muted, size=9)
-        self.scope.configure(width=1)
-        self.scope.pack(side="left", fill="x", expand=True)
-        workbench.icon(self.scope, app, "Per-Show Settings")
-        self.save_button = ttk.Button(actions, text="Save preset", style="Save.TButton", command=self.save)
-        self.apply_button = ttk.Button(actions, text="Use preset", style="Use.Accent.TButton",
-                                       command=lambda: self.save(activate=True))
-        self.apply_button.pack(side="right")
-        self.save_button.pack(side="right", padx=8)
-        workbench.icon(self.save_button, app, "save")
-        workbench.icon(self.apply_button, app, "play")
 
     def toggle_editor(self):
         if self.page != "Conf Control":
@@ -442,8 +455,13 @@ class Editor(EditorCore, PlaybackController):
             for text in (self.config, self.reference_text):
                 text.configure(spacing1=1 if compact else 2, spacing3=0 if compact else 2)
         self.stacked = width < max(minimum + 4, 850 * unit)
-        for col, ratio, limit in ((0, .21, 340), (4, .22, 330)):
-            size = max(242, min(round(limit * unit), round(width * ratio)))
+        for col, ratio, limit in ((0, .217, 340), (4, .236, 330)):
+            size = min(round(limit * unit), round(width * ratio))
+            if col == 0:
+                # Allow the standard configuration name, icon and active marker
+                # to coexist at the smallest three-pane window size.
+                size = max(size, face.measure("Current configuration") + face.measure("● Active")
+                           + face.metrics("linespace") + 60)
             page.columnconfigure(col, minsize=0 if self.expanded or self.stacked else size)
         if self.expanded:
             for pane in (self.library, self.inspector, self.library_border, self.divider):
@@ -470,7 +488,7 @@ class Editor(EditorCore, PlaybackController):
         bar = app.make(tk.Frame, parent, bg=c.panel)
         bar.pack(fill="x", pady=(0, 10))
         self.label(bar, "Presets", bg=c.panel, size=11, bold=True).pack(side="left", padx=(0, 10))
-        new = ttk.Button(bar, text="New preset", style="Save.TButton", command=self.add)
+        new = ttk.Button(bar, text="New", style="Pane.TButton", command=self.add)
         workbench.icon(new, app, "plus")
         new.pack(side="right")
         self.filter = tk.StringVar(self.root)
@@ -503,6 +521,9 @@ class Editor(EditorCore, PlaybackController):
         tree.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
         self.no_matches = self.label(view, "No matching presets", bg=c.panel, color=c.muted)
         tree.bind("<<TreeviewSelect>>", self.on_select)
+        tree.bind("<Button-1>", self.skip_heading)
+        tree.bind("<Up>", lambda _: self.step_preset(-1))
+        tree.bind("<Down>", lambda _: self.step_preset(1))
         tree.bind("<Double-Button-1>", self.double_click)
         tree.bind("<Return>", self.use_selected)
         self.label(parent, "Double-click a preset to use it.", bg=c.panel, color=c.muted, size=9).pack(
@@ -512,20 +533,38 @@ class Editor(EditorCore, PlaybackController):
         actions.pack(fill="x")
         duplicate = ttk.Button(actions, text="Duplicate", style="Pane.TButton", command=self.duplicate)
         duplicate.pack(side="left")
-        self.favorite_button = ttk.Button(actions, text="Add favorite", style="Pane.TButton", command=self.toggle_favorite)
         self.delete_button = ttk.Button(actions, text="Delete", style="Pane.TButton", command=self.delete)
         workbench.icon(duplicate, app, "copy")
-        for button, symbol in ((self.delete_button, "delete"), (self.favorite_button, "star")):
-            workbench.icon(button, app, symbol)
-            button.configure(compound="image")
-            button.pack(side="right", padx=1)
-            self.toolbar.tip(button)
+        workbench.icon(self.delete_button, app, "delete")
+        self.delete_button.configure(compound="image")
+        self.delete_button.pack(side="right")
+        self.toolbar.tip(self.delete_button)
 
     def search_placeholder(self):
         if not self.filter.get() and self.root.focus_get() is not self.search:
             self.search_hint.place(x=6, rely=.5, anchor="w")
         else:
             self.search_hint.place_forget()
+
+    def skip_heading(self, event):
+        item = self.preset_tree.identify_row(event.y)
+        if item and self.preset_tree.tag_has("heading", item):
+            return "break"
+
+    def step_preset(self, direction):
+        tree = self.preset_tree
+        item = tree.focus()
+        if not item:
+            return
+        step = tree.next if direction > 0 else tree.prev
+        target = step(item)
+        while target and tree.tag_has("heading", target):
+            target = step(target)
+        if target:
+            tree.focus(target)
+            tree.selection_set(target)
+            tree.see(target)
+        return "break"
 
     def filter_presets(self, *_):
         # Filtering must not reset the draft, global shortcuts or comparison choices.
@@ -569,7 +608,7 @@ class Editor(EditorCore, PlaybackController):
             combo.pack(side="left", expand=True, fill="x")
             combo.bind("<<ComboboxSelected>>", lambda _, s=side, p=combo: self.set_comparison_preset(s, p.current() - 1))
         self.compare_button = ttk.Button(parent, style="Save.TButton", command=self.toggle_comparison)
-        self.compare_button.pack(fill="x", padx=(23, 0))
+        self.compare_button.pack(fill="x")
         workbench.icon(self.compare_button, app, "compare")
         self.toolbar.tip(self.compare_button, lambda: self.comparison_shortcut.label if self.comparison_shortcut
                          else "Choose two different saved presets for A and B.")
@@ -779,16 +818,14 @@ class Editor(EditorCore, PlaybackController):
         tree = self.preset_tree
         if not hasattr(self, "preset_width"):
             return
-        space = tree.winfo_width() - self.preset_width
-        show_icon = space >= self.preset_icon_size + 8
+        show_icon = tree.winfo_width() >= self.preset_width + self.preset_icon_size + 8
         if self.show_preset_icons != show_icon:
             self.show_preset_icons = show_icon
-            tree.configure(show="tree" if show_icon else "")
+            tree.configure(show="tree" if show_icon else "",
+                           displaycolumns=("name", "active") if show_icon else ("name", "star", "active"))
             # Reclaim the leading column immediately on Tk builds that retain its old width.
             available = tree.winfo_width() - 4
-            markers = sum(tree.column(key, "width") for key in ("active", "star"))
-            if show_icon:
-                markers += tree.column("#0", "width")
+            markers = tree.column("active", "width") + tree.column("#0" if show_icon else "star", "width")
             tree.column("name", width=max(tree.column("name", "minwidth"), available - markers))
 
     def style_preset_rows(self):
@@ -796,12 +833,14 @@ class Editor(EditorCore, PlaybackController):
         for tag, index in (("even", 0), ("odd", 1)):
             tree.tag_configure(tag, background=colors.row_background(index), foreground=colors.panel_text)
         tree.tag_configure("playing", foreground=colors.panel_success)
+        tree.tag_configure("heading", foreground=colors.panel_muted, background=colors.panel,
+                           font=self.appearance.typeface(9, bold=True))
         font = self.appearance.typeface()
         width = max((font.measure(tree.set(item, "name")) for item in tree.get_children()), default=0)
         tree.column("name", width=width + 8, minwidth=width + 8)
         tree.column("star", width=font.measure("★") + 8)
         tree.column("active", width=font.measure("● Active") + 8)
-        self.preset_width = width + 12 + sum(tree.column(key, "width") for key in ("active", "star"))
+        self.preset_width = width + 12 + tree.column("active", "width")
         self.preset_icon_size = size = max(14, font.metrics("linespace") - 2)
         tree.column("#0", width=size + 5)
         self.show_preset_icons = None
@@ -809,9 +848,15 @@ class Editor(EditorCore, PlaybackController):
         if getattr(self, "preset_palette", None) != (colors, size):
             self.preset_palette = colors, size
             self.preset_icons = {}
-            for name, icon in (("config", "monitor"), ("file", "file")):
-                self.preset_icons[name] = workbench.symbol(tree, icon, size, colors.panel_muted, colors.panel)
-                tree.tag_configure(name, image=self.preset_icons[name])
+            for name, icon in (("config", "monitor"), ("file", "file"), ("favorite", "star")):
+                ink = colors.favorite if name == "favorite" else colors.panel_muted
+                image = self.preset_icons[name] = workbench.symbol(tree, icon, size, ink, colors.panel)
+                # Let the alternate and selected row backgrounds show through.
+                for y, pixels in enumerate(workbench.line_mask(icon, size)):
+                    for x, coverage in enumerate(pixels):
+                        if not coverage:
+                            image.transparency_set(x, y, True)
+                tree.tag_configure(name, image=image)
 
     def draw_list(self):
         active = self.active_index()
@@ -837,17 +882,26 @@ class Editor(EditorCore, PlaybackController):
         tree = self.preset_tree
         tree.delete(*tree.get_children())
         presets = self.document["presets"]
-        rows = ["current", *range(len(presets))]
+        # Group by shortcut slot without reordering the player's preset array.
+        others = [i for i in range(len(presets)) if i not in favorites]
+        rows = ["current", *self.favorite_rows.values(), *others]
         if self.row == "new":
             rows.append("new")
         query = self.filter.get().strip().casefold()
+        previous_group = None
         for index, row in enumerate(rows):
             name = (presets[row]["name"] if isinstance(row, int)
                     else "Current configuration" if row == "current" else "New preset")
             if query not in name.casefold():
                 continue
+            if favorites and not query and row != "current":
+                group = "Favorites" if row in favorites else "Other presets"
+                if group != previous_group:
+                    tree.insert("", "end", iid=group, values=(group.upper(),), tags=("heading",))
+                    previous_group = group
             marker = "● Active" if row == active else ""
-            tags = ["config" if row == "current" else "file", "odd" if index % 2 else "even"]
+            icon = "config" if row == "current" else "favorite" if row in favorites else "file"
+            tags = [icon, "odd" if index % 2 else "even"]
             if row == active:
                 tags.insert(0, "playing")
             tree.insert("", "end", iid=str(row), values=(name, "★" if row in favorites else "", marker), tags=tags)
@@ -891,9 +945,10 @@ class Editor(EditorCore, PlaybackController):
                 self.navigation[key].configure(style="Current.Tab.Flat.TButton" if key == name else "Tab.Flat.TButton")
                 edge = self.colors.navigation_edge if key == name else self.colors.navigation
                 self.appearance.configure(self.tab_marks[key], bg=edge)
-        pad = 0 if name == "Conf Control" else self.margin
+        pad = self.margin if name == "Select Module" else 0
         self.content.pack_configure(padx=pad, pady=pad)
         self.page = name
+        self.fit_shortcuts()
         if name == "Auto Shaders":
             self.update_status()
         self.viewport.home()
@@ -1115,6 +1170,9 @@ class Editor(EditorCore, PlaybackController):
         if self.selecting or not selected or selected[0] == str(self.row):
             return
         key = selected[0]
+        if self.preset_tree.tag_has("heading", key):
+            self.draw_rows(self.active_index(), set(self.favorite_rows.values()))
+            return
         # Rebuilding the tree queues selection events. A modal prompt can
         # deliver them before the original selection has finished saving.
         self.selecting = True

@@ -4,7 +4,7 @@
 """Non-editable gutter and lightweight styling for the mpv.conf text widget."""
 import tkinter as tk
 
-from appearance import contrast
+from appearance import blend, contrast
 from presets import option_line
 from viewport import AutoScrollbar
 
@@ -38,10 +38,19 @@ def build_config_view(editor, parent, *, readonly=False):
         vertical.set(first, last)
         schedule()
 
+    def highlight_line(event=None):
+        text.tag_remove("caret_line", "1.0", "end")
+        if not readonly and text.focus_get() is text and not app.resources.high_contrast:
+            text.tag_add("caret_line", "insert linestart", "insert lineend +1c")
+
     def restyle(event=None):
         colors = app.colors
+        background = blend(colors.input, colors.accent, .12)
+        if contrast(colors.input_text, background) < 4.5:
+            background = colors.input
+        text.tag_configure("caret_line", background=background)
         for tag, ink in (("option", colors.accent), ("comment", colors.muted), ("value", colors.number)):
-            if app.resources.high_contrast or contrast(ink, colors.input) < 4.5:
+            if app.resources.high_contrast or min(contrast(ink, colors.input), contrast(ink, background)) < 4.5:
                 ink = colors.input_text
             text.tag_configure(tag, foreground=ink)
         text.tag_raise("sel")
@@ -52,6 +61,7 @@ def build_config_view(editor, parent, *, readonly=False):
         pending = None
         if not text.winfo_ismapped():
             return
+        highlight_line()
         digits = len(text.index("end-1c").split(".")[0])
         width = face.measure("0" * max(2, digits)) + 20
         if int(gutter["width"]) != width:
@@ -89,5 +99,8 @@ def build_config_view(editor, parent, *, readonly=False):
     text.winfo_toplevel().bind("<<AppearanceChanged>>", restyle, add="+")
     if readonly:
         text.configure(state="disabled")
+    else:
+        for event in ("<FocusIn>", "<FocusOut>", "<KeyRelease>", "<ButtonRelease-1>"):
+            text.bind(event, highlight_line, add="+")
     restyle()
     return text

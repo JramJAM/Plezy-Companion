@@ -8,7 +8,10 @@ from tkinter import ttk
 
 from appearance import blend, channels, contrast
 import theme_dialogs as messagebox
-from workbench import check_indicator, icon, rounded
+from workbench import check_indicator, icon, inspector_panes, rounded
+
+
+INSPECTOR_FRACTION = .36
 
 
 class ScopeDivider:
@@ -49,11 +52,10 @@ class ScopeDivider:
         handle.create_line(x, y - 6, x, y + 6, fill=colors.muted, width=2, capstyle="round")
 
     def available(self):
-        # Reserve scrollbar space even while hidden. Otherwise changing the
-        # previews' height can repeatedly show and hide the scrollbar.
-        view = self.editor.viewport
-        margins = view.body.winfo_width() - self.page.winfo_width()
-        return view.shell.winfo_width() - margins - view.vertical.winfo_reqwidth() - self.handle.winfo_reqwidth()
+        # The divider itself affects the form's requested width. Derive its
+        # limit from the viewport to avoid a resize loop on narrow screens.
+        width = round(self.editor.viewport.shell.winfo_width() * INSPECTOR_FRACTION)
+        return width - 2 * int(self.page.master.master["padx"]) - self.handle.winfo_reqwidth()
 
     def fit(self, event=None):
         if not self.page.winfo_ismapped():
@@ -405,12 +407,6 @@ class SubtitlePreview:
         canvas.move("caption", 0, max(2 - start, min(0, height - 2 - end)))
 
 
-def panel(editor, parent, padding):
-    colors = editor.colors
-    return editor.appearance.make(tk.Frame, parent, bg=colors.panel, padx=padding, pady=padding,
-                                  highlightthickness=1, highlightbackground=colors.rule)
-
-
 def wrapping(label):
     label.configure(width=1, justify="left", wraplength=300)
     label.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(100, e.width - 4)))
@@ -419,26 +415,42 @@ def wrapping(label):
 
 def build_subtitles(editor, page):
     app, colors = editor.appearance, editor.colors
-    preview = panel(editor, page, 16)
-    settings = panel(editor, page, 16)
-    page.columnconfigure(0, weight=13, uniform="subtitles")
-    page.columnconfigure(1, minsize=18)
-    page.columnconfigure(2, weight=10, uniform="subtitles")
-    preview.grid(row=0, column=0, sticky="nsew")
-    settings.grid(row=0, column=2, sticky="nsew")
-    header = app.make(tk.Frame, preview, bg=colors.panel)
-    header.pack(fill="x", pady=(0, 14))
-    editor.label(header, "Subtitle preview", bg=colors.panel, size=11, bold=True).pack(side="left")
-    editor.label(header, "Sample scene", bg=colors.panel, color=colors.muted, size=9).pack(side="right")
+    # Keep room for the adjustable scope divider and the three position choices.
+    preview, settings = inspector_panes(editor, page, fraction=INSPECTOR_FRACTION)
+    header = app.make(tk.Frame, preview, bg=colors.bg)
+    header.pack(fill="x", padx=16, pady=16)
+    editor.label(header, "Subtitle preview", size=11, bold=True).pack(side="left")
+    editor.label(header, "Sample scene", color=colors.muted, size=9).pack(side="right")
+    app.make(tk.Frame, preview, bg=colors.rule, height=1).pack(fill="x")
 
     form = app.make(tk.Frame, settings, bg=colors.panel)
-    form.pack(fill="x", expand=True)
-    editor.label(form, "Primary dialogue position", bg=colors.panel, size=11, bold=True).pack(
+    form.pack(fill="both", expand=True)
+    editor.label(form, "Dialogue position", bg=colors.panel, size=11, bold=True).pack(
         anchor="w", pady=(0, 12))
     editor.subtitle_position = PositionSelector(editor, form)
     editor.subtitle_size = dialogue_scale(editor, form)
-    editor.subtitle_preview = SubtitlePreview(editor, preview, editor.subtitle_position.value, editor.subtitle_size.value)
-    editor.subtitle_preview.canvas.pack(fill="both", expand=True)
+    stage = app.make(tk.Frame, preview, bg=colors.bg, width=240, height=200)
+    stage.pack(fill="both", expand=True, padx=12, pady=12)
+    position, size = editor.subtitle_position.value, editor.subtitle_size.value
+    editor.subtitle_preview = SubtitlePreview(editor, stage, position, size)
+
+    def fit_scene(event):
+        width = min(event.width, round(event.height * 16 / 9))
+        editor.subtitle_preview.canvas.place(relx=.5, rely=.5, anchor="center",
+                                             width=width, height=round(width * 9 / 16))
+
+    stage.bind("<Configure>", fit_scene)
+    app.make(tk.Frame, preview, bg=colors.rule, height=1).pack(fill="x")
+    readout = editor.label(preview, "", bold=True)
+    icon(readout, app, "Subtitle Control")
+    readout.pack(anchor="w", padx=16, pady=14)
+
+    def update_readout(*_):
+        readout.configure(text=f"{position.get()} · {size.get()}%")
+
+    position.trace_add("write", update_readout)
+    size.trace_add("write", update_readout)
+    update_readout()
     app.make(tk.Frame, form, bg=colors.rule, height=1).pack(fill="x", pady=12)
 
     row = app.make(tk.Frame, form, bg=colors.panel)
@@ -457,24 +469,12 @@ def build_subtitles(editor, page):
         label.pack(fill="x", pady=(12, 0))
     editor.subtitle_context = None
 
-    actions = app.make(tk.Frame, form, bg=colors.panel)
-    actions.pack(anchor="e", pady=(14, 0))
-    editor.subtitle_reset = ttk.Button(actions, text="Use player settings", style="Save.TButton",
-                                       command=lambda: editor.save_subtitles(True))
-    editor.subtitle_reset.pack(side="left", padx=(0, 8))
+    actions = app.make(tk.Frame, settings, bg=colors.panel)
+    actions.pack(fill="x", pady=(14, 0))
     editor.subtitle_save = ttk.Button(actions, text="Apply to this show", style="Use.Accent.TButton",
                                       command=editor.save_subtitles)
     icon(editor.subtitle_save, app, "check")
-    editor.subtitle_save.pack(side="left")
-
-    def fit(event):
-        narrow = event.width <= 1148
-        padding = 12 if narrow else 16
-        for pane in (preview, settings):
-            pane.configure(padx=padding, pady=padding)
-        wide = event.width >= 1268
-        page.columnconfigure(0, weight=10 if narrow else 14 if wide else 13)
-        height = round(((event.width - 18) * 14 / 24 - 34) / 1.95) if wide else 225
-        editor.subtitle_preview.canvas.configure(height=height)
-
-    page.bind("<Configure>", fit, add="+")
+    editor.subtitle_save.pack(fill="x", pady=(0, 8))
+    editor.subtitle_reset = ttk.Button(actions, text="Use player settings", style="Save.TButton",
+                                       command=lambda: editor.save_subtitles(True))
+    editor.subtitle_reset.pack(fill="x")

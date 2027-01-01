@@ -8,8 +8,8 @@ from tkinter import ttk
 import theme_dialogs as messagebox
 from module_settings import POSITIONS, ShowCatalog, subtitle_description
 from shows import cached_show_titles
-from subtitles import SubtitlePreview, dialogue_scale, panel, set_dialogue_size, wrapping
-from workbench import icon
+from subtitles import SubtitlePreview, dialogue_scale, set_dialogue_size, wrapping
+from workbench import icon, inspector_panes
 from viewport import AutoScrollbar
 
 
@@ -19,17 +19,15 @@ class ShowLibrary(ShowCatalog):
         self.page = page
         colors, app = editor.colors, editor.appearance
         self.count = tk.StringVar(page, "0 shows")
-        page.rowconfigure(0, weight=1)
-        page.columnconfigure(0, weight=30, uniform="library")
-        page.columnconfigure(1, minsize=18)
-        page.columnconfigure(2, weight=20, uniform="library")
-        area = app.make(tk.Frame, page, bg=colors.bg)
-        form = panel(editor, page, 14)
-        area.grid(row=0, column=0, sticky="nsew")
-        form.grid(row=0, column=2, sticky="nsew")
-        self.build_search(area)
+        area, form = inspector_panes(editor, page, stack_at=35)
+        header = app.make(tk.Frame, area, bg=colors.bg)
+        header.pack(fill="x", padx=16, pady=12)
+        count = editor.label(header, "", size=11, bold=True)
+        count.configure(textvariable=self.count)
+        count.pack(side="left", padx=(0, 16))
+        self.build_search(header)
         table = editor.appearance.make(tk.Frame, area, bg=colors.bg, width=220, height=150)
-        table.pack(fill="both", expand=True, pady=(8, 8))
+        table.pack(fill="both", expand=True)
         # Let just the table scroll horizontally on narrower screens.
         table.grid_propagate(False)
         self.tree = ttk.Treeview(table, columns=("preset", "subs"), show="tree headings",
@@ -37,6 +35,7 @@ class ShowLibrary(ShowCatalog):
         for key, heading in (("#0", "Show"), ("preset", "Saved preset"), ("subs", "Saved subtitles")):
             self.tree.heading(key, text=heading, anchor="w")
         self.update_row_colors()
+        table.bind("<Configure>", self.on_table_resize)
         bar = AutoScrollbar(table, command=self.tree.yview)
         horizontal = AutoScrollbar(table, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=bar.set, xscrollcommand=horizontal.set)
@@ -46,18 +45,18 @@ class ShowLibrary(ShowCatalog):
         horizontal.grid(row=1, column=0, sticky="ew")
         self.tree.grid(row=0, column=0, sticky="nsew")
         self.note = wrapping(editor.label(area, "", size=9, color=colors.muted))
-        self.note.pack(fill="x")
+        self.note.pack(fill="x", padx=16, pady=6)
         heading = app.make(tk.Frame, form, bg=colors.panel)
         heading.pack(fill="x")
-        self.current = editor.label(heading, "", bg=colors.panel, color=colors.success, size=9, bold=True)
+        self.current = editor.label(heading, "", bg=colors.panel, color=colors.panel_success, size=9, bold=True)
         self.current.pack(side="right")
-        self.title = wrapping(editor.label(heading, "No show selected", bg=colors.panel, size=13, bold=True))
+        self.title = wrapping(editor.label(heading, "No show selected", bg=colors.panel, size=11, bold=True))
         self.title.pack(side="left", fill="x", expand=True)
 
         self.buttons = []
         self.rules = []
         self.actions = []
-        self.section(form, "Preset")
+        self.section(form, "Picture preset")
         self.preset = ttk.Combobox(form, width=14, font=app.typeface())
         self.preset.pack(fill="x")
         self.build_actions(form, "preset")
@@ -72,8 +71,7 @@ class ShowLibrary(ShowCatalog):
         self.preview.canvas.pack(fill="x", pady=(12, 0))
 
         def fit(event):
-            narrow = event.width <= 1148
-            compact = narrow or event.height < 535
+            compact = event.height < 535
             gap = 8 if compact else 12
             padding = 10 if compact else 14
             form.configure(padx=padding, pady=padding)
@@ -82,12 +80,10 @@ class ShowLibrary(ShowCatalog):
             for actions in self.actions:
                 actions.pack_configure(pady=(gap, 0))
             self.preview.canvas.pack_configure(pady=(gap, 0))
-            left = 27 if narrow else 30
-            page.columnconfigure(0, weight=left)
-            width = (event.width - 18) * 20 / (left + 20) - 2 * (padding + 1)
+            width = event.width - 2 * padding
             self.preview.canvas.configure(height=max(96, round(width / (3.4 if compact else 2.8))))
 
-        page.bind("<Configure>", fit, add="+")
+        form.bind("<Configure>", fit, add="+")
         self.tree.bind("<<TreeviewSelect>>", lambda _: self.load_selection())
         self.search.trace_add("write", lambda *_: self.refresh())
 
@@ -101,9 +97,9 @@ class ShowLibrary(ShowCatalog):
     def build_search(self, area):
         app = self.editor.appearance
         self.search = tk.StringVar(area)
-        field = ttk.Entry(area, name="search_shows", textvariable=self.search,
+        field = ttk.Entry(area, name="search_shows", textvariable=self.search, width=25,
                           style="ShowSearch.TEntry", font=app.typeface())
-        field.pack(fill="x")
+        field.pack(side="right")
         glass = app.make(tk.Canvas, field, bg=app.colors.input, highlightthickness=0)
         hint = self.editor.label(field, "Search shows…", bg=app.colors.input, color=app.colors.placeholder)
         for widget in (glass, hint):
@@ -139,7 +135,8 @@ class ShowLibrary(ShowCatalog):
         clear = ttk.Button(actions, text="Clear " + section, style="Pane.TButton",
                            command=lambda: self.save(section, True))
         clear.pack(side="left", padx=(0, 8))
-        save = ttk.Button(actions, text="Save " + section, style="Use.Accent.TButton",
+        style = "Save.TButton" if section == "preset" else "Use.Accent.TButton"
+        save = ttk.Button(actions, text="Save " + section, style=style,
                           command=lambda: self.save(section, False))
         icon(save, app, "save")
         save.pack(side="right")
@@ -165,11 +162,24 @@ class ShowLibrary(ShowCatalog):
             self.meter.put(colors.success, to=(left, round(line * (1 - height) / 2),
                                               left + max(1, line // 10), round(line * (1 + height) / 2)))
         self.tree.tag_configure("current", image=self.meter)
+        self.fit_columns()
+
+    def on_table_resize(self, event):
+        def settled():
+            if self.tree.winfo_reqwidth() > self.tree.winfo_width():
+                self.fit_columns()
+        self.tree.after_idle(settled)
+
+    def fit_columns(self):
         # Treeview promotes stretched columns to requested sizes on style changes.
-        # Recompute their natural widths so reducing text scale can shrink the page.
+        # Reset when the available space shrinks below the stale request too.
+        app = self.editor.appearance
+        font = app.typeface(9, bold=True)
         for column, sample in (("#0", "0" * 16), ("preset", "No saved preset"), ("subs", "Player settings")):
             width = max(font.measure(self.tree.heading(column, "text")), app.typeface().measure(sample))
             self.tree.column(column, width=width + 16, minwidth=width + 16)
+        # Tk caches the previous stretched request until a geometry option is set.
+        self.tree.configure(height=6)
 
     @staticmethod
     def lookup_titles(*args):

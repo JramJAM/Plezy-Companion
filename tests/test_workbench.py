@@ -161,6 +161,24 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(tree.selection(), ("1",))
         self.assertNotIn("Second", editor.playback_status)
 
+    def test_library_groups_keep_row_ids_and_skip_headings(self):
+        e = self.editor
+        e.show(1)
+        e.toggle_favorite()
+        tree = e.preset_tree
+        self.root.update()
+        self.assertEqual(tree.get_children(), ("current", "Favorites", "1", "Other presets", "0"))
+        self.assertEqual(e.active_index(), 0)
+        tree.focus_force()
+        self.root.update()
+        for key, expected in (("Down", 0), ("Up", 1), ("Up", "current")):
+            tree.event_generate(f"<{key}>")
+            self.root.update()
+            self.assertEqual(e.row, expected)
+        e.filter.set("second")
+        self.assertEqual(tree.get_children(), ("1",))
+        self.assertEqual(e.active_index(), 0)
+
     def test_toolbar_settings_persist_across_navigation_and_reload(self):
         editor = self.editor
         editor.open_page("Conf Control")
@@ -405,6 +423,10 @@ class WorkbenchTests(unittest.TestCase):
             self.assertEqual(e.connection["text"], "Playback: Sample series | Preset: First | Shader: NVScaler")
             self.root.update_idletasks()
             self.assertTrue(e.playback_summary.winfo_ismapped())
+            chart = e.shader_view.chart
+            self.assertEqual(e.shader_rate, 10)
+            self.assertTrue(chart.find_withtag("rate"))
+            first_marker = chart.coords("rate")[0]
             self.assertEqual([w["text"] for w in e.toolbar.segments[:3]], ["Sample series", "First", "NVScaler"])
             self.assertEqual(sw.status["text"], "Sample series  ·  NVScaler")
             sw.set_compact(True)
@@ -414,8 +436,11 @@ class WorkbenchTests(unittest.TestCase):
             self.assertEqual(e.shader_view.active_band, "middle")
             refresh("Episode two")
             self.assertIsNone(e.shader_view.active_band)
+            self.assertFalse(chart.find_withtag("rate"))
             refresh("Episode two", "ArtCNN C4F16")
             self.assertEqual(e.shader_view.active_band, "high")
+            self.assertEqual(e.shader_rate, 24)
+            self.assertGreater(chart.coords("rate")[0], first_marker)
             self.assertEqual(e.shader_view.rows["middle"][0]["bg"], e.colors.bg)
             e.error = "Playback error"
             e.update_status()
@@ -434,6 +459,7 @@ class WorkbenchTests(unittest.TestCase):
             e.shader_view.enabled.set(False)
             e.update_status()
             self.assertIsNone(e.shader_view.active_band)
+            self.assertFalse(chart.find_withtag("rate"))
             check("Episode three")
             e.poll_live()
             e.live_task.result(timeout=3)

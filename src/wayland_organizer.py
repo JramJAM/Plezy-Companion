@@ -22,13 +22,53 @@ def note(text=""):
                      max_width_chars=60, hexpand=True)
 
 
+def heading(text):
+    label = note(text)
+    label.get_style_context().add_class("title")
+    return label
+
+
+def workspace(main, inspector):
+    """The editor stacks these columns on narrow displays."""
+    for widget in inspector.get_children():
+        if isinstance(widget, Gtk.Label) and widget.get_line_wrap():
+            widget.set_max_width_chars(30)
+    body = Gtk.Box(spacing=12)
+    main.set_hexpand(True)
+    main.set_border_width(8)
+    inspector.set_hexpand(False)
+    inspector.set_size_request(310, -1)
+    inspector.set_border_width(12)
+    inspector.get_style_context().add_class("companion-panel")
+    body.add(main)
+    body.add(inspector)
+    return body
+
+
 class OrganizerView(WatchController):
     open_folder = staticmethod(open_folder)
 
     def __init__(self, editor):
         super().__init__(editor, GLib.timeout_add, GLib.source_remove)
-        self.page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.page.add(note("Move screenshots to"))
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        tools = Gtk.Box(spacing=8)
+        tools.add(heading("Screenshot watching"))
+        self.status = note()
+        self.toggle = Gtk.Button()
+        self.toggle.get_style_context().add_class("suggested-action")
+        self.toggle.connect("clicked", lambda _: self.toggle_watch())
+        tools.add(self.status)
+        tools.add(self.toggle)
+        main.add(tools)
+        main.add(Gtk.Separator())
+        main.add(heading("Plezy screenshot folder"))
+        self.source = note("Detected automatically while watching.")
+        main.add(self.source)
+        self.startup = Gtk.CheckButton(label=LAUNCH_OPTIONS[OPTION])
+        self.startup.connect("toggled", self.change_startup)
+        main.add(self.startup)
+        main.add(Gtk.Separator())
+        main.add(heading("Move screenshots to"))
         row = Gtk.Box(spacing=8)
         self.destination = Gtk.Entry(hexpand=True, width_chars=15)
         self.destination.get_accessible().set_name("Screenshot destination")
@@ -39,28 +79,15 @@ class OrganizerView(WatchController):
         row.add(self.destination)
         row.add(self.browse_button)
         row.add(self.open_button)
-        self.page.add(row)
-        self.page.add(note("Only new JPEG, PNG and WebP files confirmed by Plezy move. "
-                           "No copy stays in the source folder. Older screenshots stay where they are."))
-        self.page.add(Gtk.Separator())
-        self.page.add(note("Plezy screenshot folder"))
-        self.source = note("Detected automatically while watching.")
-        self.page.add(self.source)
-        self.startup = Gtk.CheckButton(label=LAUNCH_OPTIONS[OPTION])
-        self.startup.connect("toggled", self.change_startup)
-        self.page.add(self.startup)
-        row = Gtk.Box(spacing=8)
-        self.status = note()
-        self.toggle = Gtk.Button()
-        self.toggle.get_style_context().add_class("suggested-action")
-        self.toggle.connect("clicked", lambda _: self.toggle_watch())
-        row.add(self.status)
-        row.add(self.toggle)
-        self.page.add(row)
+        main.add(row)
+        main.add(note("Only new JPEG, PNG and WebP files confirmed by Plezy move. "
+                      "Older screenshots stay where they are."))
+        main.add(heading("No copy stays in the source folder."))
         self.detail = note()
-        self.page.add(self.detail)
-        preview = Gtk.Frame(label="Destination preview")
-        example = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
+        main.add(self.detail)
+        example = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        example.add(heading("Destination preview"))
+        example.add(note("Example folders for confirmed captures"))
         self.preview_root = note()
         example.add(self.preview_root)
         for title in ("Garden Club", "Northern Skies", "Unsorted"):
@@ -69,8 +96,7 @@ class OrganizerView(WatchController):
             folder.add(note(title))
             example.add(folder)
         example.add(note("Unknown shows go to Unsorted. If a name is taken, a number keeps both files."))
-        preview.add(example)
-        self.page.add(preview)
+        self.page = workspace(main, example)
         self.destination.connect("changed", self.update_destination)
         self.set_destination(editor.store.organizer.get("destination", ""))
         self.update_destination()
