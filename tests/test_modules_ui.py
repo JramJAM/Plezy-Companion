@@ -180,6 +180,8 @@ class ModuleTests(unittest.TestCase):
         self.assert_scope_readable()
 
     def test_scope_width_survives_resize_and_reopen_until_end(self):
+        # Exercise a small desktop even when the host can show the full 1400px.
+        self.root.maxsize(1024, 768)
         divider = self.show_scope()
         compact = divider.scope.winfo_width()
         self.drag_scope(-220)
@@ -192,6 +194,7 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(self.store.scope_width, preferred)
         self.editor.close()
         self.open_editor(self.store.preferences)
+        self.root.maxsize(1024, 768)
         divider = self.show_scope()
         self.assertEqual(divider.scope.winfo_width(), preferred)
         divider.handle.focus_force()

@@ -52,9 +52,10 @@ class ScopeDivider:
         handle.create_line(x, y - 6, x, y + 6, fill=colors.muted, width=2, capstyle="round")
 
     def available(self):
-        # The divider itself affects the form's requested width. Derive its
-        # limit from the viewport to avoid a resize loop on narrow screens.
-        width = round(self.editor.viewport.shell.winfo_width() * INSPECTOR_FRACTION)
+        # The default inspector takes 36%. A dragged or restored divider can
+        # borrow space from the preview up to half the viewport. Measuring the
+        # form itself here would feed its own width back into the next resize.
+        width = self.editor.viewport.shell.winfo_width() // 2
         return width - 2 * int(self.page.master.master["padx"]) - self.handle.winfo_reqwidth()
 
     def fit(self, event=None):
