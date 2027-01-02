@@ -56,7 +56,7 @@ class PortableTests(unittest.TestCase):
                 images = app / "docs/screenshots"
                 self.assertEqual({p.name for p in images.iterdir()},
                                  {p.name for p in (ROOT / "docs/screenshots").iterdir()})
-                self.assertTrue((images / "native-shaders.png").is_file())
+                self.assertTrue((images / "workspace-shaders.png").is_file())
                 for image in images.iterdir():
                     relative = image.relative_to(app).as_posix()
                     self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), portable.SCREENSHOTS[relative])

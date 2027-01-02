@@ -13,7 +13,7 @@ Plezy plays the video. Companion runs alongside it on Windows or Linux. If you�
 3. Companion opens in **Conf Control**. Turn on **Live switching** at the right end of the module tabs so you can change settings while watching.
 4. Choose **Launch Plezy** on the top toolbar and play a video. If Plezy is still open, a restart interrupts playback. On Linux, confirm the restart and close Plezy yourself within a minute. Companion reopens it.
 
-Choose a tab to change modules. To see what each module does, select the app name at the top left or choose **View → Select Module**. Use **Tab** to reach a choice and **Enter** or **Space** to open it. Switching modules keeps your unfinished preset edits.
+Choose a tab to change modules. On Wayland, use the module list in a narrow window and the menu for launch and switcher options. The following toolbar instructions and screenshots show Windows. To see what each module does, select the app name at the top left or choose **View → Select Module**. Use **Tab** to reach a choice and **Enter** or **Space** to open it. Switching modules keeps your unfinished preset edits.
 
 ![Select Module with all five tools, the top toolbar and Live switching enabled](docs/screenshots/native-modules.png)
 
@@ -35,9 +35,9 @@ A shader changes how Plezy processes the picture. **Auto Shaders** can pick one 
 2. Pick a shader for each range you want to change. **Keep Plezy setting** leaves that range alone. **Off** removes shader processing for that range. The choices save automatically.
 3. To change the ranges, enter three positive numbers in increasing order and choose **Save cutoffs**. The same ranges apply to all videos.
 4. Check **Enable Auto Shaders**. You can also use **Auto Shaders** in either switcher layout. All three checkboxes control the same saved setting.
-5. Play a video. A check mark shows which bitrate range Companion chose. Read **Current playback** to see what happened. In the example, the average is 15.90 Mbps, so Companion selected **Medium** and applied **NVScaler**.
+5. Play a video. A check mark shows which bitrate range Companion chose. Read **Current playback** to see what happened. The marker shows the measured bitrate against your saved cutoffs. In the example, the average is 15.90 Mbps, so Companion selected **Medium** and applied **NVScaler**.
 
-![Auto Shaders with Medium checked and NVScaler applied to a 15.90 Mbps video](docs/screenshots/native-shaders.png)
+![Auto Shaders with Medium checked and NVScaler applied to a 15.90 Mbps video](docs/screenshots/workspace-shaders.png)
 
 | Range | Default average bitrate |
 | --- | --- |
@@ -54,10 +54,10 @@ Plezy’s in-player selector can still show **Off** or a different preset while 
 
 1. In Plezy, select a subtitle track and pause where you can see a caption.
 2. Open **Subtitle Control** in Companion. Leave **Global Override** off for an individual video or show.
-3. Choose the picture marked **Bottom**, **Middle** or **Top**. You can also use the arrow keys when a position has focus. Drag **Dialogue size** to **115%** to try larger text. Watch the sample caption change as you adjust the controls. The slider goes from 50% to 250%.
+3. Choose **Bottom**, **Middle** or **Top**. You can also use the arrow keys when a position has focus. Drag **Dialogue size** to **115%** to try larger text. Watch the sample caption change as you adjust the controls. The slider goes from 50% to 250%.
 4. Check **Scope** below the slider to see which video or series will change. If the button at the bottom matches what you want, select it.
 
-![Subtitle Control preview of Bottom at 115% for Garden Club](docs/screenshots/native-subtitles.png)
+![Subtitle Control preview of Bottom at 115% for Garden Club](docs/screenshots/workspace-subtitles.png)
 
 In this example, **Apply to this show** saves the change for Garden Club. The button changes according to what Companion can identify.
 
@@ -76,19 +76,19 @@ These controls affect the primary subtitle track. Some subtitles have a fixed po
 
 A **preset** saves several picture settings under one name. If you see stripes in a smooth sky, try **Deband** on a copy. You can make both presets with Plezy closed.
 
-1. Open **Conf Control**. Select **Current configuration**, choose **Duplicate** and enter `Original picture` under **Preset name**. Choose **Save preset**.
+1. Open **Conf Control**. Select **Current configuration**, choose **Duplicate** and enter `Original picture` in the name field above the editor. Choose **Save preset**.
 2. Select **Original picture**, choose **Duplicate** again and name the copy `Smooth skies`.
 3. Check **Deband**. Leave the number fields empty to use the player’s defaults. Watch the matching lines change in **mpv.conf**, the player’s settings editor.
 4. Choose **Use preset** to save and switch to **Smooth skies**. Double-click **Original picture** to switch back.
 
-![Conf Control with Quiet evening open for editing and Smooth skies marked Active](docs/screenshots/native-conf.png)
+![Conf Control with Quiet evening open for editing and Smooth skies marked Active](docs/screenshots/workspace-conf.png)
 
 A single click opens a preset for editing. Here, **Quiet evening** is highlighted for editing. **● Active** beside **Smooth skies** shows which preset is in use. A **★** marks each favorite.
 
 Type part of a name in **Search presets** to filter the list. Press **Esc** in the search box to clear it. Use the expand icon beside **mpv.conf** to expand the editor and press the same button again to restore the side panels. On wide screens, the read-only pane shows the active settings beside your draft. In a narrow window, look below the preset list for **Playback settings**.
 
 - **Save preset** (**Ctrl+S**) saves your edits. Saving the active preset updates the picture settings too. **Use preset** (**Ctrl+Enter**) saves and selects it.
-- **New preset** starts with a blank editor. Enter one `option=value` per line. Start a comment with `#`. Press **Ctrl+Z** to undo an edit or **Ctrl+Tab** to leave the editor.
+- **New** starts with a blank editor. Enter one `option=value` per line. Start a comment with `#`. Press **Ctrl+Z** to undo an edit or **Ctrl+Tab** to leave the editor.
 - The trash icon or **Preset → Delete** asks for confirmation. If you delete the active preset, its settings stay under **Current configuration**.
 
 When editing **Current configuration**, look for **Save changes** and **Apply configuration**. Choose **Duplicate** first to keep a named copy.
@@ -103,7 +103,7 @@ During an episode, switching presets can [save a choice for the series](#remembe
 
 ![Floating switcher with Smooth skies active as B and Switch to A ready](docs/screenshots/native-switcher.png)
 
-To put a preset one click away, select it in **Conf Control** and click the star beside **Duplicate**. You can keep up to six favorites. The check mark shows which one is active.
+To put a preset one click away, select it in **Conf Control** and click the star beside the preset name or choose **Add favorite** on Wayland. Favorites appear together in shortcut order. You can keep up to six favorites. The check mark shows which one is active.
 
 Choose **Compact mode** to keep the favorites, comparison button, both override switches and **Auto Shaders** on screen. Choose **Full switcher** to change the pair or adjust **Opacity** when available.
 
@@ -128,7 +128,7 @@ Open the **Per-Show Settings** tab and type part of a title in **Search shows**.
 2. Choose a **Preset** on the right and select **Save preset**.
 3. Choose a subtitle position and **Dialogue size**, then select **Save subtitles**. Check the two saved columns beside the show’s name.
 
-![Per-Show Settings showing Garden Club saved with Smooth skies and Bottom at 115%](docs/screenshots/native-shows.png)
+![Per-Show Settings showing Garden Club saved with Smooth skies and Bottom at 115%](docs/screenshots/workspace-shows.png)
 
 Here, the next recognized episode of **Garden Club** uses **Smooth skies** with subtitles at the bottom at **115%**. Choose **Clear preset** or **Clear subtitles** to remove just one choice.
 
@@ -145,7 +145,7 @@ Use **Default Preset** in **Conf Control** to choose a fallback when a video has
 3. Select **Start watching** to save your choice. Wait for **Watching** and the detected **Plezy screenshot folder**.
 4. Take a screenshot in Plezy and keep the video open until the moved count increases. Choose **Open Folder** in Companion to find the picture.
 
-![Screenshot Sorter with a sample destination, a folder preview and watching turned off](docs/screenshots/native-sorter.png)
+![Screenshot Sorter with a sample destination, a folder preview and watching turned off](docs/screenshots/workspace-sorter.png)
 
 Companion follows changes to Plezy’s screenshot folder. It moves only new JPEG, PNG or WebP files that Plezy confirms it saved. If Companion can’t identify the show, check **Unsorted**. Shows with the same name can share a folder. If a filename is already in use, Companion adds a number to keep both pictures.
 
@@ -154,7 +154,7 @@ Companion follows changes to Plezy’s screenshot folder. It moves only new JPEG
 
 ### Choose what opens and how it looks
 
-Choose **Tools → Startup options** to launch Plezy when Companion opens. You can also have Companion open the floating switcher, minimize the main window or start sorting screenshots when it detects Plezy. Choose each option separately.
+Choose **Tools → Startup options** (on Wayland, open **Startup and shortcuts** from the menu) to launch Plezy when Companion opens. You can also have Companion open the floating switcher, minimize the main window or start sorting screenshots when it detects Plezy. Choose each option separately.
 
 ![Startup options for opening the player, showing the switcher, minimizing the editor and sorting screenshots](docs/screenshots/native-startup.png)
 
@@ -181,10 +181,10 @@ The picker combines two files into one alphabetical list. Companion reads them a
 
 ## System Requirements
 
-Both systems need [Plezy](https://github.com/edde746/plezy/releases/latest) and **Python 3.10 or newer with Tk**, the window toolkit Companion uses. Plezy includes the MPV player, so there’s no separate MPV installation.
+Both systems need [Plezy](https://github.com/edde746/plezy/releases/latest) and **Python 3.10 or newer**. Plezy includes the MPV player, so there’s no separate MPV installation.
 
-- **Windows** — The launcher looks for an installed Python through uv, the Windows Python launcher or your PATH.
-- **Linux** — Standard builds of Tk use X11 or XWayland. For video with Plezy 2.26, use a Wayland session with XWayland enabled. GTK 3 integration is optional and helps Companion follow desktop colors and fonts. An [experimental native Wayland option](#native-wayland-preview) is available for compatible Python installations.
+- **Windows** — Install Python with Tk. The launcher looks for an installed Python through uv, the Windows Python launcher or your PATH.
+- **Linux** — Companion uses GTK 3 on Wayland and Tk on X11. Plezy 2.26 needs Wayland for video. Companion can run [directly on Wayland](#native-wayland) without XWayland.
 
 ## Installation
 
@@ -200,7 +200,7 @@ Install [Plezy from its developer](https://github.com/edde746/plezy/releases/lat
 ### Linux
 
 1. Install the Plezy package for your distribution and processor.
-2. Install Python 3 and Tk with your package manager. On Ubuntu the Tk package is `python3-tk`. For optional GTK integration, install `python3-gi` and `gir1.2-gtk-3.0`.
+2. Install Python 3 with your package manager. For Wayland, install the Python bindings for GTK 3. On Ubuntu, install `python3-gi` and `gir1.2-gtk-3.0`. For X11, install Tk (`python3-tk` on Ubuntu). Install both sets if you switch between sessions.
 3. Under Companion’s **Assets**, download the **JAM Plezy Companion Linux TAR.GZ**. Extract the whole archive to a folder you want to keep.
 4. Open a terminal in the extracted **JAM Plezy Companion** folder. To make the launcher executable and add Companion to your applications menu, run these commands.
 
@@ -215,15 +215,9 @@ Repeat setup if you move the folder. To remove just the menu entry, run `"./JAM 
 
 On both systems, keep the launcher beside the **app** folder. Open `app/README.md` in a Markdown viewer to read the illustrated guide offline.
 
-### Native Wayland preview
+### Native Wayland
 
-Most Linux users can keep the standard setup above. If you already have Python with a Wayland-enabled version of Tk, you can try Companion without XWayland. Open a terminal in the extracted folder and replace the example path with the full path to that Python executable.
-
-```sh
-JAM_PLEZY_PYTHON="/full/path/to/python3" "./JAM Plezy Companion.sh"
-```
-
-To save that choice in Applications, run the same command with ` --setup` at the end. To switch back, run `"./JAM Plezy Companion.sh" --setup` without setting `JAM_PLEZY_PYTHON`.
+The launcher chooses GTK 3 automatically in a Wayland session. If you see a missing GTK message, install the packages listed above for your system Python. If you use a different Python installation, set `JAM_PLEZY_PYTHON` to its full path before running setup. That Python must also have the GTK bindings.
 
 In native Wayland mode, your desktop decides where windows appear and which one stays on top. Companion remembers the editor size. The switcher stays opaque and keeps your previous opacity setting for the next time you use X11 or XWayland.
 
@@ -239,7 +233,7 @@ In native Wayland mode, your desktop decides where windows appear and which one 
 
 ### Companion won’t start or can’t find Plezy
 
-Extract the whole download and check that **app** is beside the launcher. On Windows, try `python -m tkinter` in a terminal. A small window confirms that Python can open Tk. On Linux, check Tk and repeat setup.
+Extract the whole download and check that **app** is beside the launcher. On Windows, try `python -m tkinter` in a terminal. A small window confirms that Python can open Tk. On Linux, check GTK 3 on Wayland or Tk on X11 and repeat setup.
 
 Open and close Plezy under the same account. If asked to locate `shared_preferences.json`, use the [settings folders below](#where-to-find-your-settings). If **Launch Plezy** can’t find the player, open Plezy yourself. On Linux, select the Flatpak profile for Flatpak. For a native installation, substitute the actual executable path in this command.
 

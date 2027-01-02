@@ -42,7 +42,7 @@ For the owner's linked Linux checkout, run these steps automatically on authoriz
 Linux privacy policy (one JSON line for the owner helper)
 
 ```json
-{"repository":"Plezy-Companion","id":1490074163,"branch":"main","scanner":".github/tools/git_privacy.py","sha256":"94630544a2a41d05aa0c5172acccf40580d7393d494a9f8b157fb1f2cfa090f2","mode":"hooks"}
+{"repository":"Plezy-Companion","id":1490074163,"branch":"main","scanner":".github/tools/git_privacy.py","sha256":"0b122e77cd13ef55342647e92bee8aa01cb3dc005ae5f04c9b0c4eda748be8cc","mode":"hooks"}
 ```
 
 Set `helper="${CODEX_HOME:-$HOME/.codex}/shared/project_sync.py"`. Before first use or a policy change, independently verify the destination, scanner, mode and SHA-256 against reviewed history. During migration compare with the previous trusted pin. After review run `python3 -I -B "$helper" --approve-policy DIGEST` with the SHA-256 of the exact JSON line without its newline. Never approve based solely on checkout contents. Keep approvals outside this repository on each computer. Changes to this scanner require an updated policy here and a fresh local review. Preserve existing hooks throughout migration.

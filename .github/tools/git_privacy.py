@@ -18,6 +18,15 @@ THEMES_PATH = "assets/JAM Themes.json"
 THEMES_SHA256 = "df238752347d2ee49eba945cb3367971075f4983d7bc2478371c96f78cb1cc0f"
 CATALOG_MOVE_COMMIT = "0115f06de5222fc14a7881040eb8ba92029d45eb"
 CATALOG_PATH = "assets/modern-color-schemes.json"
+# Reviewed against the original public GitHub blobs. Only the indicated
+# label or host comparison on one line of that historical addition can match.
+LINUX_PORT = "0012a4351fdf0c8c4b2186d9fe874f32f86a6389"
+PUBLIC_LINES = {
+    (CATALOG_MOVE_COMMIT, CATALOG_PATH, "58e2f24991ef2fe04b4378e2145b2fc97f6d1c53"): (334, "host"),
+    (LINUX_PORT, "App/linux_appearance.py", "f4478757e951bca6e5365e8a5f49ac2da943ba62"): (73, "host"),
+    (LINUX_PORT, "tests/test_linux_appearance.py", "6a463a145f45a2d9d240e243bc52e088834870c4"): (57, "label"),
+    (LINUX_PORT, "tests/test_linux_tailshots.py", "7ce2f6d177a58b67c1d09cefe2f24d992e0b69be"): (87, "label"),
+}
 # Only add a digest after independent review of a public catalog with a label collision.
 # Keep older approvals for history checks. Never import the test fixture as approval.
 REVIEWED_CATALOG_UPDATES = frozenset({
@@ -26,6 +35,11 @@ REVIEWED_CATALOG_UPDATES = frozenset({
 EVENTS = ("pre-commit", "commit-msg", "pre-push")
 # Exact captures approved after visual review. Never allow arbitrary binary images.
 SCREENSHOTS = {
+    "docs/screenshots/workspace-conf.png": "0e5202e6b45eb2011a70aa5b072e8d9dde7d2194b6ecd29c101201e41e1d7843",
+    "docs/screenshots/workspace-shaders.png": "9fee642b15372714f0e899a8137a9601100944fd4b2a93e76062cabd944c26a4",
+    "docs/screenshots/workspace-shows.png": "eced56918d351b5734a7b64af9c10cdde6724d4e51f88b36a50045addd03dba9",
+    "docs/screenshots/workspace-sorter.png": "9da38cfe4f9ef89bb8dc0afd5e9d35b7b07c72f7ff6856f2c3ceaf511b188cf7",
+    "docs/screenshots/workspace-subtitles.png": "39e3f79395c84781311cf46978f3cf90dfda7798464631d8d59c08713b9e54c1",
     "docs/screenshots/linux-manager.png": "d45f24ecb8bf4b71433294565f5b5242e3a8c27a996218db7bdacf70622f8665",
     "docs/screenshots/album-themes.png": "aeb86e590d0b96bbbafbedecaf512d93ceb5973daa3e4eafa371f4fcd813a3ed",
     "docs/screenshots/jam-manager.png": "7d51d38cd4129c33eaf753926afb5ef4da77b26a63886a1eb66c3f7fbd789da2",
@@ -73,6 +87,24 @@ SCREENSHOTS = {
     "docs/screenshots/subtitles.png": "dbdc1c0b8325628f8cd4b49e2b60bc6665908a30fa802bce97a5166f644ca2fd",
     "docs/screenshots/switcher.png": "0874e60c9b2b16e31abc7b3b3d86f76296cecb64957b6045a62250117c425554",
     "docs/screenshots/themes.png": "82e90d62962e2337d7fa796b59a33e49d48415cdf6e836ec0a31c30c2acdc62f",
+}
+HISTORICAL_SCREENSHOTS = {
+    "8072f18f94805ef787292f357c959472b183e236": {
+        "docs/screenshots/modules.png": "1bd84331001202252aeac50ec01d2a17d388dbe998e87ece4ab5e4b78e5c32e7",
+        "docs/screenshots/presets.png": "43603af4aca3497eec05f70012283645d803bf720992a627a64d506f6bed8ac1",
+        "docs/screenshots/shows.png": "a043a48e96e3736ddf3630754b07b09658eb181c4da7f62adc15da4454525520",
+        "docs/screenshots/subtitles.png": "6ea4444b2fbe8ef720b7986c67712525f38ee30ee52c371a7c6e8e76ee07b46a",
+    },
+    "173d6d46d4ef88b9fe0dbc7d67f642d6dc8f721c": {
+        "docs/screenshots/compact.png": "06a57f87d0d23a04c1bd2a44786a8a488b773d31a57665444a9f9373c265e5ab",
+        "docs/screenshots/modules.png": "235258ce65fa583e56be1bc810acfbdd5667c6723c92eba17672f3cfa13b067f",
+        "docs/screenshots/presets.png": "27e050c09fab06ae9a0e9f64637d0586c0a5409bdfa45592fee7d8d69934dac3",
+        "docs/screenshots/shows.png": "17216eab4522cad0e30f737a0fb24209409e2cc11343e2f8e002941b949eec16",
+        "docs/screenshots/subtitles.png": "f48330046d0cddcdac84f2efff8b617ccf7ff6e1559fdd5226ab551e4430a5a8",
+        "docs/screenshots/switcher.png": "81f78279585532e0ab79a1aa7d9e7450db0d50d6d3562b2799f14c034721843b",
+        "docs/screenshots/tailshots.png": "559d97a53e21325b03da1c3509fe2fe32b6b4110987200d20da38ebb028e084b",
+        "docs/screenshots/themes.png": "348850b3a4e6fa90aa0c63f434b48af02e5cdc81fea245943377d20627ec431c",
+    },
 }
 PRIVATE_TEXT = re.compile(
     r"\b[a-z]:[\\/]+users[\\/]+|/(?:home/[^/\s]+/|root/)|https?://[^/\s]+@|"
@@ -214,7 +246,7 @@ def reviewed_catalog_update(path, oid):
             and hashlib.sha256(git("cat-file", "blob", oid)).hexdigest() in REVIEWED_CATALOG_UPDATES)
 
 
-def check_text(text, values, previous="", *, reviewed_catalog=False):
+def check_text(text, values, previous="", *, reviewed_catalog=False, public_line=None):
     pattern, texts, destinations = values
     content = normalize(text)
     if any(value in content for value in texts):
@@ -225,7 +257,17 @@ def check_text(text, values, previous="", *, reviewed_catalog=False):
         content = normalize("\n".join(added))
     if PRIVATE_TEXT.search(content):
         raise SystemExit("Git blocked a possible credential or local profile path.")
-    if any(host.search(content) for host in destinations) or (pattern.search(content) and not reviewed_catalog):
+    hosts = labels = content
+    if public_line and not previous:
+        number, kind = public_line
+        lines = text.splitlines()
+        lines[number - 1] = ""
+        remaining = normalize("\n".join(lines))
+        if kind == "host":
+            hosts = remaining
+        elif kind == "label":
+            labels = remaining
+    if any(host.search(hosts) for host in destinations) or (pattern.search(labels) and not reviewed_catalog):
         raise SystemExit("Git blocked a possible private preset or TailShots destination.")
 
 
@@ -293,7 +335,7 @@ def check_changes(values, commit=None):
             raise SystemExit("Git blocked a symbolic link or nested repository.")
         if path.startswith("docs/screenshots/"):
             digest = hashlib.sha256(git("cat-file", "blob", new)).hexdigest()
-            if SCREENSHOTS.get(path) != digest:
+            if SCREENSHOTS.get(path) != digest and HISTORICAL_SCREENSHOTS.get(commit, {}).get(path) != digest:
                 raise SystemExit("Git blocked an unreviewed screenshot.")
             continue
         content = blob(new)
@@ -315,7 +357,9 @@ def check_changes(values, commit=None):
             # The exact public Theme Builder asset pinned above contains common
             # words that can also be local destination labels. Keep all other checks.
             checks = values[0], values[1], []
-        check_text(content, checks, blob(old) if old.strip("0") else "", reviewed_catalog=reviewed)
+        public_line = PUBLIC_LINES.get((commit, path, new)) if commit and old == "0" * 40 else None
+        check_text(content, checks, blob(old) if old.strip("0") else "",
+                   reviewed_catalog=reviewed, public_line=public_line)
 
 
 def check_push(values):

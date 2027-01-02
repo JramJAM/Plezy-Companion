@@ -24,6 +24,22 @@ GUARD = Path(__file__).resolve().with_name("git_privacy.py")
 
 
 class CatalogMoveTests(unittest.TestCase):
+    def test_historical_collision_is_specific_to_commit_path_blob_line_and_category(self):
+        guard = git_privacy
+        key = next(iter(guard.PUBLIC_LINES))
+        commit, path, oid = key
+        for other in ((None, path, oid), ("0" * 40, path, oid), (commit, "copy", oid), (commit, path, "1" * 40)):
+            self.assertNotIn(other, guard.PUBLIC_LINES)
+        term = re.compile("fixture-label")
+        hosts = (re.compile("(?!)"), set(), [term])
+        labels = (term, set(), [])
+        for kind, values, other in (("host", hosts, labels), ("label", labels, hosts)):
+            guard.check_text("fixture-label", values, public_line=(1, kind))
+            for source, checks in (("fixture-label", other), ("fixture-label\nfixture-label", values),
+                                   ("fixture-label", (term, {"fixture-label"}, []))):
+                with self.assertRaises(SystemExit):
+                    guard.check_text(source, checks, public_line=(1, kind))
+
     def test_new_tag_scans_every_commit_since_original_review(self):
         replies = [b"base", b"commit", b"tip", b"recent\nold", b"message", b"message"]
         with patch.object(sys, "stdin", ["local tip refs/tags/test " + "0" * 40]), \
